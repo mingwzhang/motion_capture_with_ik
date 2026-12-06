@@ -23,6 +23,13 @@ public class CustomThirdPersonController : MonoBehaviour
     [Header("Jump and Gravity")]
     [SerializeField] private float jumpHeight = 1.2f;
     [SerializeField] private float gravity = -15f;
+    [SerializeField] private float fallDelay = 0.15f;
+
+    [Header("Edge Sliding")]
+    [SerializeField] private LayerMask groundLayers;
+    [SerializeField] private float edgeSlideSpeed = 2f;
+
+    private ControllerColliderHit groundContact;
 
     [Header("Camera")]
     [SerializeField] private Transform trackingTarget;
@@ -45,12 +52,18 @@ public class CustomThirdPersonController : MonoBehaviour
     private float cameraPitch;
     private float currentSpeed;
     private Vector3 moveDirection;
+    private float fallTimer;
+    private string currentAnimation = "Locomotion";
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
 
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
         animator = GetComponent<Animator>();
+
+        // Lock and hide the mouse cursor during gameplay.
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
 
         if (Camera.main != null)
             mainCamera = Camera.main.transform;
@@ -122,8 +135,6 @@ public class CustomThirdPersonController : MonoBehaviour
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, turnSpeed * Time.deltaTime);
         }
 
-        controller.Move(moveDirection * currentSpeed * Time.deltaTime);
-
         // Blend animations based on current movement speed.
         float blend = currentSpeed <= walkSpeed ? Mathf.InverseLerp(0f, walkSpeed, currentSpeed) * 0.5f : 0.5f + Mathf.InverseLerp(walkSpeed, runSpeed, currentSpeed) * 0.5f;
 
@@ -131,18 +142,80 @@ public class CustomThirdPersonController : MonoBehaviour
             animator.SetFloat(SpeedHash, blend);
     }
 
+    // Edge sliding adapted from Unity in Action, Chapter 7, Listing 7.5.
+    // https://apprize.best/c/game_3/7.html
+    private Vector3 GetEdgeSlide()
+    {
+        if (groundContact == null || verticalVelocity > 0f)
+            return Vector3.zero;
+
+        Vector3 center = transform.TransformPoint(controller.center);
+        float distance = controller.height * 0.5f + controller.stepOffset + controller.skinWidth;
+
+        if (Physics.Raycast(center, Vector3.down, distance, groundLayers, QueryTriggerInteraction.Ignore))
+            return Vector3.zero;
+
+        // Push away from the supporting edge.
+        Vector3 direction = center - groundContact.point;
+        direction.y = 0f;
+
+        return direction.normalized * edgeSlideSpeed;
+    }
+
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        if (hit.moveDirection.y < 0f)
+            groundContact = hit;
+    }
     private void JumpAndGravity()
     {
         // Keep the controller grounded.
         if (controller.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -2f;
 
-        // Calculate jump velocity based on height and gravity.
         if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && controller.isGrounded)
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
 
         verticalVelocity += gravity * Time.deltaTime;
-        controller.Move(Vector3.up * verticalVelocity * Time.deltaTime);
+
+        // Combine movement to avoid inconsistent grounded checks.
+        Vector3 velocity = moveDirection * currentSpeed + Vector3.up * verticalVelocity + GetEdgeSlide();
+
+        groundContact = null;
+        CollisionFlags flags = controller.Move(velocity * Time.deltaTime);
+
+        if ((flags & CollisionFlags.Above) != 0 && verticalVelocity > 0f)
+            verticalVelocity = 0f;
+
+        if (controller.isGrounded && verticalVelocity <= 0f)
+        {
+            fallTimer = 0f;
+            PlayAnimation("Locomotion");
+        }
+        else if (verticalVelocity > 0f)
+        {
+            fallTimer = 0f;
+            PlayAnimation("jump");
+        }
+        else
+        {
+            // Prevent fall animation from triggering on stairs and small drops.
+            fallTimer += Time.deltaTime;
+
+            if (fallTimer >= fallDelay)
+                PlayAnimation("fall");
+        }
+    }
+
+    private void PlayAnimation(string state)
+    {
+        // Avoid restarting the same animation every frame.
+        if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null || currentAnimation == state)
+            return;
+
+        // Allow smooth transitions even when interrupting an animation.
+        animator.CrossFadeInFixedTime(state, 0.25f, 0, 0f);
+        currentAnimation = state;
     }
 
     private void RotateCamera()
