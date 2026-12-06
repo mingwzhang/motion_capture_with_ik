@@ -528,8 +528,12 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 630085515240920223, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: m_Enabled
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 630085515240920223, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 9100000, guid: 0d573c040712b1b44ab2df5b7eb00398, type: 2}
     - target: {fileID: 630085515240920223, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: m_ApplyRootMotion
       value: 0
