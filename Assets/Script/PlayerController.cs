@@ -17,6 +17,8 @@ public class CustomThirdPersonController : MonoBehaviour
     [SerializeField] private float walkSpeed = 2f;
     [SerializeField] private float runSpeed = 6f;
     [SerializeField] private float turnSpeed = 10f;
+    [SerializeField] private float acceleration = 8f;
+    [SerializeField] private float deceleration = 12f;
 
     [Header("Jump and Gravity")]
     [SerializeField] private float jumpHeight = 1.2f;
@@ -41,7 +43,8 @@ public class CustomThirdPersonController : MonoBehaviour
     private float verticalVelocity;
     private float cameraYaw;
     private float cameraPitch;
-
+    private float currentSpeed;
+    private Vector3 moveDirection;
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
 
     private void Awake()
@@ -91,37 +94,41 @@ public class CustomThirdPersonController : MonoBehaviour
             if (Keyboard.current.dKey.isPressed) input.x += 1f;
         }
 
-        // Prevent faster diagonal movement.
         input = Vector2.ClampMagnitude(input, 1f);
 
+        bool moving = input.sqrMagnitude > 0f;
         bool running = Keyboard.current != null && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
-        float speed = running ? runSpeed : walkSpeed;
 
-        if (input.sqrMagnitude > 0f && mainCamera != null)
+        float targetSpeed = moving ? (running ? runSpeed : walkSpeed) : 0f;
+
+        // Gradually increase or decrease movement speed.
+        float speedChange = targetSpeed > currentSpeed ? acceleration : deceleration;
+        currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, speedChange * Time.deltaTime);
+
+        if (moving && mainCamera != null)
         {
-            // Move relative to the camera.
             Vector3 forward = mainCamera.forward;
             Vector3 right = mainCamera.right;
 
-            // Ignore the vertical angle of the camera.
             forward.y = 0f;
             right.y = 0f;
 
             forward.Normalize();
             right.Normalize();
 
-            Vector3 direction = (forward * input.y + right * input.x).normalized;
+            moveDirection = (forward * input.y + right * input.x).normalized;
 
-            // Turn towards the movement direction.
-            Quaternion targetRotation = Quaternion.LookRotation(direction);
+            Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, turnSpeed * Time.deltaTime);
-
-            controller.Move(direction * speed * Time.deltaTime);
         }
 
-        // Blend Tree: idle = 0, walk = 0.5, run = 1.
+        controller.Move(moveDirection * currentSpeed * Time.deltaTime);
+
+        // Blend animations based on current movement speed.
+        float blend = currentSpeed <= walkSpeed ? Mathf.InverseLerp(0f, walkSpeed, currentSpeed) * 0.5f : 0.5f + Mathf.InverseLerp(walkSpeed, runSpeed, currentSpeed) * 0.5f;
+
         if (animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null)
-            animator.SetFloat(SpeedHash, input.sqrMagnitude > 0f ? (running ? 1f : 0.5f) : 0f, 0.1f, Time.deltaTime);
+            animator.SetFloat(SpeedHash, blend);
     }
 
     private void JumpAndGravity()
