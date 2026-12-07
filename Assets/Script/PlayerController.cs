@@ -25,12 +25,6 @@ public class CustomThirdPersonController : MonoBehaviour
     [SerializeField] private float gravity = -15f;
     [SerializeField] private float fallDelay = 0.15f;
 
-    [Header("Edge Sliding")]
-    [SerializeField] private LayerMask groundLayers;
-    [SerializeField] private float edgeSlideSpeed = 2f;
-
-    private ControllerColliderHit groundContact;
-
     [Header("Camera")]
     [SerializeField] private Transform trackingTarget;
     [SerializeField] private CinemachineThirdPersonFollow cinemachineFollow;
@@ -142,31 +136,6 @@ public class CustomThirdPersonController : MonoBehaviour
             animator.SetFloat(SpeedHash, blend);
     }
 
-    // Edge sliding adapted from Unity in Action, Chapter 7, Listing 7.5.
-    // https://apprize.best/c/game_3/7.html
-    private Vector3 GetEdgeSlide()
-    {
-        if (groundContact == null || verticalVelocity > 0f)
-            return Vector3.zero;
-
-        Vector3 center = transform.TransformPoint(controller.center);
-        float distance = controller.height * 0.5f + controller.stepOffset + controller.skinWidth;
-
-        if (Physics.Raycast(center, Vector3.down, distance, groundLayers, QueryTriggerInteraction.Ignore))
-            return Vector3.zero;
-
-        // Push away from the supporting edge.
-        Vector3 direction = center - groundContact.point;
-        direction.y = 0f;
-
-        return direction.normalized * edgeSlideSpeed;
-    }
-
-    private void OnControllerColliderHit(ControllerColliderHit hit)
-    {
-        if (hit.moveDirection.y < 0f)
-            groundContact = hit;
-    }
     private void JumpAndGravity()
     {
         // Keep the controller grounded.
@@ -179,9 +148,8 @@ public class CustomThirdPersonController : MonoBehaviour
         verticalVelocity += gravity * Time.deltaTime;
 
         // Combine movement to avoid inconsistent grounded checks.
-        Vector3 velocity = moveDirection * currentSpeed + Vector3.up * verticalVelocity + GetEdgeSlide();
+        Vector3 velocity = moveDirection * currentSpeed + Vector3.up * verticalVelocity;
 
-        groundContact = null;
         CollisionFlags flags = controller.Move(velocity * Time.deltaTime);
 
         if ((flags & CollisionFlags.Above) != 0 && verticalVelocity > 0f)
