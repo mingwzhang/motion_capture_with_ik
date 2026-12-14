@@ -37,6 +37,13 @@ public class CustomThirdPersonController : MonoBehaviour
     [SerializeField] private float minZoom = 1.5f;
     [SerializeField] private float maxZoom = 7f;
 
+    [Header("Edge Sliding")]
+    [SerializeField] private LayerMask groundLayers = -1;
+    [SerializeField] private float edgeSlideSpeed = .5f;
+    [SerializeField] private float groundProbeTolerance = 0.02f;
+
+    private ControllerColliderHit groundContact;
+    private Vector3 edgeSlideDirection;
     private CharacterController controller;
     private Animator animator;
     private Transform mainCamera;
@@ -142,13 +149,22 @@ public class CustomThirdPersonController : MonoBehaviour
         if (controller.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -2f;
 
-        if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && controller.isGrounded)
+        if (Keyboard.current != null &&
+            Keyboard.current.spaceKey.wasPressedThisFrame &&
+            controller.isGrounded)
+        {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+        }
 
         verticalVelocity += gravity * Time.deltaTime;
 
-        // Combine movement to avoid inconsistent grounded checks.
-        Vector3 velocity = moveDirection * currentSpeed + Vector3.up * verticalVelocity;
+        // Combine movement, gravity and edge sliding.
+        Vector3 velocity = moveDirection * currentSpeed
+            + Vector3.up * verticalVelocity
+            + GetEdgeSlide();
+
+        // Clear the previous contact before detecting new collisions.
+        groundContact = null;
 
         CollisionFlags flags = controller.Move(velocity * Time.deltaTime);
 
@@ -186,6 +202,47 @@ public class CustomThirdPersonController : MonoBehaviour
         currentAnimation = state;
     }
 
+    private Vector3 GetEdgeSlide()
+    {
+        if (!controller.isGrounded || verticalVelocity > 0f)
+        {
+            edgeSlideDirection = Vector3.zero;
+            return Vector3.zero;
+        }
+
+        Vector3 center = transform.TransformPoint(controller.center);
+
+        float distance = controller.height * 0.5f
+            + controller.skinWidth
+            + controller.stepOffset
+            + groundProbeTolerance;
+
+        // Check for ground, including the next stair step.
+        if (Physics.Raycast(center, Vector3.down, distance,
+            groundLayers, QueryTriggerInteraction.Ignore))
+        {
+            edgeSlideDirection = Vector3.zero;
+            return Vector3.zero;
+        }
+
+        // Determine the direction away from the supporting edge.
+        if (edgeSlideDirection == Vector3.zero && groundContact != null)
+        {
+            Vector3 direction = center - groundContact.point;
+            direction.y = 0f;
+
+            edgeSlideDirection = direction.normalized;
+        }
+
+        return edgeSlideDirection * edgeSlideSpeed;
+    }
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        if (hit.moveDirection.y < 0f && hit.normal.y > 0f)
+        {
+            groundContact = hit;
+        }
+    }
     private void RotateCamera()
     {
         if (trackingTarget == null || Mouse.current == null)
