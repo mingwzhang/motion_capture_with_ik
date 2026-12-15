@@ -2616,48 +2616,21 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: edgeSlideSpeed
-      value: 0.5
-      objectReference: {fileID: 0}
-    - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: cinemachineFollow
       value: 
       objectReference: {fileID: 217024750}
     - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: groundLayers.m_Bits
-      value: 4294967295
-      objectReference: {fileID: 0}
-    - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: groundProbeTolerance
-      value: 0.02
-      objectReference: {fileID: 0}
-    - target: {fileID: 4037242472617235598, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: m_Height
-      value: 1.8
-      objectReference: {fileID: 0}
-    - target: {fileID: 4037242472617235598, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: m_Center.y
-      value: 0.9
-      objectReference: {fileID: 0}
-    - target: {fileID: 4037242472617235598, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: m_SkinWidth
-      value: 0.0001
+      value: 55
       objectReference: {fileID: 0}
     - target: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: m_Name
       value: HumanDummyModel
       objectReference: {fileID: 0}
-    - target: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: m_TagString
-      value: Player
-      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 862636226}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
 --- !u!1 &665506513
 GameObject:
@@ -2822,34 +2795,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &862636220 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-  m_PrefabInstance: {fileID: 562420992}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &862636226
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 862636220}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 05740f8441258e041b9344c5b1d937a1, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: '::'
-  feetCollisionDetection:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  groundCheckDist: 1.5
-  footGroundedHeight: 0.12
-  maxHipFootDistance: 0.85
-  maxHipOffset: 0.25
-  hipSmoothTime: 0.15
-  idleThreshold: 0.001
-  ikBlendSpeed: 8
-  maxGroundAngle: 60
 --- !u!1 &1294181450
 GameObject:
   m_ObjectHideFlags: 0
