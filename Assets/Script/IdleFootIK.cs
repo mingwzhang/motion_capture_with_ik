@@ -49,6 +49,9 @@ public class IdleFootIK : MonoBehaviour
     public float maxHipOffset = 0.45f;
     public float hipSmoothTime = 0.35f;
 
+    private LocomotionFootIK locomotionFootIK;
+
+
     private Transform GetFootTransform(Foot foot)
     {
         HumanBodyBones footBone = foot == Foot.LeftFoot ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot;
@@ -80,6 +83,8 @@ public class IdleFootIK : MonoBehaviour
 
         // Custom addition: Reference the existing CharacterController.
         controller = GetComponentInParent<CharacterController>();
+
+        locomotionFootIK = GetComponent<LocomotionFootIK>();
     }
 
     public void OnAnimatorIK(int layerIndex)
@@ -87,7 +92,23 @@ public class IdleFootIK : MonoBehaviour
         if (layerIndex != 0)
             return;
 
-        // Custom addition: Smoothly enable and disable idle IK.
+        // Walking and running IK.
+        if (locomotionFootIK != null && locomotionFootIK.TryGetWeights(idleThreshold, out float leftWeight, out float rightWeight))
+        {
+            ikWeight = 0f;
+
+            leftOffset = UpdateFootIKState(Foot.LeftFoot, leftWeight, false);
+            rightOffset = UpdateFootIKState(Foot.RightFoot, rightWeight, false);
+
+            // Adjust hip height based on weighted foot offsets.
+            float locomotionHipOffset = Mathf.Clamp(Mathf.Min(leftOffset * leftWeight, rightOffset * rightWeight), -maxHipOffset, 0f);
+            hipOffset = Mathf.SmoothDamp(hipOffset, locomotionHipOffset, ref hipOffsetSpeed, hipSmoothTime, Mathf.Infinity, Time.deltaTime);
+
+            animator.bodyPosition += Vector3.up * hipOffset;
+            return;
+        }
+
+        // Existing idle IK.
         float targetWeight = IsIdling() ? 1f : 0f;
         ikWeight = Mathf.MoveTowards(ikWeight, targetWeight, ikBlendSpeed * Time.deltaTime);
 
@@ -113,14 +134,20 @@ public class IdleFootIK : MonoBehaviour
     // Modified: Removed stride and foot state management.
     private void UpdateFootTargets()
     {
-        leftOffset = UpdateFootIKState(Foot.LeftFoot);
-        rightOffset = UpdateFootIKState(Foot.RightFoot);
+        leftOffset = UpdateFootIKState(Foot.LeftFoot, ikWeight);
+        rightOffset = UpdateFootIKState(Foot.RightFoot, ikWeight);
     }
 
     // Modified: Removed FootTarget dependency and overlap correction.
-    private float UpdateFootIKState(Foot foot)
+    private float UpdateFootIKState(Foot foot, float weight, bool applyRotation = true)
     {
         AvatarIKGoal goal = foot == Foot.LeftFoot ? AvatarIKGoal.LeftFoot : AvatarIKGoal.RightFoot;
+
+        if (weight <= 0f)
+        {
+            ResetFootIK(goal);
+            return 0f;
+        }
 
         if (GetFootGroundedTransform(foot, out Vector3 groundedPos, out Quaternion rotation, out Vector3 groundNormal, out GameObject floor, out Vector3 footForward))
         {
@@ -129,8 +156,8 @@ public class IdleFootIK : MonoBehaviour
 
             animator.SetIKPosition(goal, targetFootPosition);
             animator.SetIKRotation(goal, rotation);
-            animator.SetIKPositionWeight(goal, ikWeight);
-            animator.SetIKRotationWeight(goal, ikWeight);
+            animator.SetIKPositionWeight(goal, weight);
+            animator.SetIKRotationWeight(goal, applyRotation ? weight : 0f);
 
             return GetVerticalOffsetByFoot(foot, targetFootPosition);
         }

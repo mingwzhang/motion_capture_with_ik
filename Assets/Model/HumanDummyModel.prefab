@@ -1644,9 +1644,10 @@ GameObject:
   - component: {fileID: 2039573114398246550}
   - component: {fileID: 630085515240920223}
   - component: {fileID: 4037242472617235598}
-  - component: {fileID: 2256308747249871078}
   - component: {fileID: 7366785743611425015}
+  - component: {fileID: 2256308747249871078}
   - component: {fileID: 2856683873183232848}
+  - component: {fileID: 5071558794422408469}
   m_Layer: 0
   m_Name: HumanDummyModel
   m_TagString: Player
@@ -1719,6 +1720,33 @@ CharacterController:
   m_SkinWidth: 0.0001
   m_MinMoveDistance: 0.001
   m_Center: {x: 0, y: 0.9, z: 0}
+--- !u!54 &7366785743611425015
+Rigidbody:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7812830377622488839}
+  serializedVersion: 5
+  m_Mass: 1
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_CenterOfMass: {x: 0, y: 0, z: 0}
+  m_InertiaTensor: {x: 1, y: 1, z: 1}
+  m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ImplicitCom: 1
+  m_ImplicitTensor: 1
+  m_UseGravity: 1
+  m_IsKinematic: 0
+  m_Interpolate: 0
+  m_Constraints: 0
+  m_CollisionDetection: 0
 --- !u!114 &2256308747249871078
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1752,33 +1780,6 @@ MonoBehaviour:
     m_Bits: 4294967295
   edgeSlideSpeed: 0.5
   groundProbeTolerance: 0.02
---- !u!54 &7366785743611425015
-Rigidbody:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7812830377622488839}
-  serializedVersion: 5
-  m_Mass: 1
-  m_LinearDamping: 0
-  m_AngularDamping: 0.05
-  m_CenterOfMass: {x: 0, y: 0, z: 0}
-  m_InertiaTensor: {x: 1, y: 1, z: 1}
-  m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ImplicitCom: 1
-  m_ImplicitTensor: 1
-  m_UseGravity: 1
-  m_IsKinematic: 0
-  m_Interpolate: 0
-  m_Constraints: 0
-  m_CollisionDetection: 0
 --- !u!114 &2856683873183232848
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1802,6 +1803,18 @@ MonoBehaviour:
   idleThreshold: 0.001
   ikBlendSpeed: 8
   maxGroundAngle: 60
+--- !u!114 &5071558794422408469
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7812830377622488839}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 885164ee8a4182c47bc2221dd485552d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::'
 --- !u!1 &7996452346388937059
 GameObject:
   m_ObjectHideFlags: 0
