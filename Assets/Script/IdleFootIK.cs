@@ -52,6 +52,10 @@ public class IdleFootIK : MonoBehaviour
 
     private LocomotionFootIK locomotionFootIK;
 
+    [Header("Raycast Visualization")]
+    [SerializeField] private bool showRaycasts = true;
+    private LineRenderer leftRay;
+    private LineRenderer rightRay;
 
     private Transform GetFootTransform(Foot foot)
     {
@@ -70,7 +74,18 @@ public class IdleFootIK : MonoBehaviour
         bool grounded = GetFootGroundedInfo(footTransform.position + heightOffset, out groundedPos, out groundNormal, out floor);
         footForward = Vector3.ProjectOnPlane(hipTransform.forward, groundNormal);
         rotation = Quaternion.LookRotation(footForward, groundNormal);
+
+        LineRenderer line = foot == Foot.LeftFoot ? leftRay : rightRay;
+        Vector3 rayOrigin = footTransform.position + heightOffset;
+
+        line.enabled = showRaycasts && IKEnabled;
+        line.SetPosition(0, rayOrigin);
+        line.SetPosition(1, grounded ? groundedPos : rayOrigin + Vector3.down * groundCheckDist);
+        line.startColor = grounded ? Color.green : Color.red;
+        line.endColor = line.startColor;
+
         return grounded;
+
     }
 
     #endregion
@@ -86,12 +101,17 @@ public class IdleFootIK : MonoBehaviour
         controller = GetComponentInParent<CharacterController>();
 
         locomotionFootIK = GetComponent<LocomotionFootIK>();
+        leftRay = CreateRayLine("Left Foot Ray");
+        rightRay = CreateRayLine("Right Foot Ray");
     }
 
     public void OnAnimatorIK(int layerIndex)
     {
         if (layerIndex != 0)
             return;
+
+        leftRay.enabled = false;
+        rightRay.enabled = false;
 
         // Toggle all foot IK and hip adjustment.
         if (!IKEnabled)
@@ -217,6 +237,22 @@ public class IdleFootIK : MonoBehaviour
         float dist = Vector3.Project(hipTransform.position - targetFootPosition, Vector3.up).magnitude;
 
         return Mathf.Clamp(maxHipFootDistance - dist, -maxHipFootDistance, 0);
+    }
+
+    private LineRenderer CreateRayLine(string lineName)
+    {
+        GameObject rayObject = new GameObject(lineName);
+        rayObject.transform.SetParent(transform);
+
+        LineRenderer line = rayObject.AddComponent<LineRenderer>();
+        line.material = new Material(Shader.Find("Sprites/Default"));
+        line.positionCount = 2;
+        line.startWidth = 0.015f;
+        line.endWidth = 0.015f;
+        line.useWorldSpace = true;
+        line.enabled = false;
+
+        return line;
     }
 
     #endregion
