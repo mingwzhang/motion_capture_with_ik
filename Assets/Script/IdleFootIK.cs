@@ -48,6 +48,7 @@ public class IdleFootIK : MonoBehaviour
     public float maxHipFootDistance = 0.85f;
     public float maxHipOffset = 0.45f;
     public float hipSmoothTime = 0.35f;
+    public bool IKEnabled { get; set; } = true;
 
     private LocomotionFootIK locomotionFootIK;
 
@@ -92,6 +93,20 @@ public class IdleFootIK : MonoBehaviour
         if (layerIndex != 0)
             return;
 
+        // Toggle all foot IK and hip adjustment.
+        if (!IKEnabled)
+        {
+            ikWeight = 0f;
+            hipOffset = 0f;
+            hipOffsetSpeed = 0f;
+            leftOffset = 0f;
+            rightOffset = 0f;
+
+            ResetFootIK(AvatarIKGoal.LeftFoot);
+            ResetFootIK(AvatarIKGoal.RightFoot);
+            return;
+        }
+
         // Walking and running IK.
         if (locomotionFootIK != null && locomotionFootIK.TryGetWeights(idleThreshold, out float leftWeight, out float rightWeight))
         {
@@ -100,7 +115,7 @@ public class IdleFootIK : MonoBehaviour
             leftOffset = UpdateFootIKState(Foot.LeftFoot, leftWeight, false);
             rightOffset = UpdateFootIKState(Foot.RightFoot, rightWeight, false);
 
-            // Adjust hip height based on weighted foot offsets.
+            // Curve-weighted hip adjustment.
             float locomotionHipOffset = Mathf.Clamp(Mathf.Min(leftOffset * leftWeight, rightOffset * rightWeight), -maxHipOffset, 0f);
             hipOffset = Mathf.SmoothDamp(hipOffset, locomotionHipOffset, ref hipOffsetSpeed, hipSmoothTime, Mathf.Infinity, Time.deltaTime);
 
@@ -124,7 +139,6 @@ public class IdleFootIK : MonoBehaviour
 
         UpdateFootTargets();
 
-        // Original OpenKCC hip offset calculation.
         float targetHipOffset = Mathf.Clamp(GetTargetHipOffset(), -maxHipOffset, 0);
         hipOffset = Mathf.SmoothDamp(hipOffset, targetHipOffset, ref hipOffsetSpeed, hipSmoothTime, Mathf.Infinity, Time.deltaTime);
 

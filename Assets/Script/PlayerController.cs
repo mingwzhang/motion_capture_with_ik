@@ -56,7 +56,10 @@ public class CustomThirdPersonController : MonoBehaviour
     private float fallTimer;
     private string currentAnimation = "Locomotion";
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
-
+    private IdleFootIK footIK;
+    private Vector3 initialPosition;
+    private Quaternion initialRotation;
+    private bool isPaused;
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
@@ -82,10 +85,32 @@ public class CustomThirdPersonController : MonoBehaviour
         // Movement is handled by the script, not the animation.
         if (animator != null)
             animator.applyRootMotion = false;
+
+        footIK = GetComponent<IdleFootIK>();
+        initialPosition = transform.position;
+        initialRotation = transform.rotation;
     }
 
     private void Update()
     {
+        if (Keyboard.current != null)
+        {
+            if (Keyboard.current.escapeKey.wasPressedThisFrame || Keyboard.current.pKey.wasPressedThisFrame)
+                TogglePause();
+
+            if (Keyboard.current.iKey.wasPressedThisFrame && footIK != null)
+                footIK.IKEnabled = !footIK.IKEnabled;
+        }
+
+        if (isPaused)
+            return;
+
+        if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+        {
+            ResetPosition();
+            return;
+        }
+
         Move();
         JumpAndGravity();
         ZoomCamera();
@@ -93,9 +118,34 @@ public class CustomThirdPersonController : MonoBehaviour
 
     private void LateUpdate()
     {
-        RotateCamera();
+        if (!isPaused)
+            RotateCamera();
     }
+    private void TogglePause()
+    {
+        isPaused = !isPaused;
+        Time.timeScale = isPaused ? 0f : 1f;
 
+        Cursor.lockState = isPaused ? CursorLockMode.None : CursorLockMode.Locked;
+        Cursor.visible = isPaused;
+    }
+    private void ResetPosition()
+    {
+        controller.enabled = false;
+        transform.SetPositionAndRotation(initialPosition, initialRotation);
+        controller.enabled = true;
+
+        currentSpeed = 0f;
+        verticalVelocity = 0f;
+        fallTimer = 0f;
+        moveDirection = Vector3.zero;
+        edgeSlideDirection = Vector3.zero;
+        groundContact = null;
+
+        currentAnimation = "Locomotion";
+        animator.SetFloat(SpeedHash, 0f);
+        animator.Play("Locomotion", 0, 0f);
+    }
     private void Move()
     {
         Vector2 input = Vector2.zero;
@@ -269,5 +319,21 @@ public class CustomThirdPersonController : MonoBehaviour
 
         if (Mathf.Abs(scroll) > 0.01f)
             cinemachineFollow.CameraDistance = Mathf.Clamp(cinemachineFollow.CameraDistance - Mathf.Sign(scroll) * zoomSpeed, minZoom, maxZoom);
+    }
+
+    private void OnGUI()
+    {
+        GUI.Box(new Rect(10, 10, 220, 110), "");
+
+        GUI.contentColor = footIK != null && footIK.IKEnabled ? Color.green : Color.red;
+        GUI.Label(new Rect(20, 15, 200, 25), "Foot IK: " + (footIK == null ? "Unavailable" : footIK.IKEnabled ? "ON" : "OFF"));
+
+        GUI.contentColor = Color.white;
+        GUI.Label(new Rect(20, 40, 200, 25), "I - Toggle IK");
+        GUI.Label(new Rect(20, 60, 200, 25), "R - Reset Position");
+        GUI.Label(new Rect(20, 80, 200, 25), "Esc / P - Pause / Resume");
+
+        if (isPaused)
+            GUI.Box(new Rect(Screen.width / 2f - 100, Screen.height / 2f - 25, 200, 50), "PAUSED");
     }
 }
