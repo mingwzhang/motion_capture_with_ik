@@ -2616,6 +2616,10 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
+      propertyPath: fallDelay
+      value: 0.25
+      objectReference: {fileID: 0}
+    - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: cinemachineFollow
       value: 
       objectReference: {fileID: 217024750}

@@ -17,13 +17,12 @@ public class LocomotionFootIK : MonoBehaviour
         leftWeight = 0f;
         rightWeight = 0f;
 
-        if (!isActiveAndEnabled || controller == null || !controller.isGrounded)
+        if (!isActiveAndEnabled || controller == null)
             return false;
 
         if (!animator.GetCurrentAnimatorStateInfo(0).IsName("Locomotion") || animator.IsInTransition(0) || animator.GetFloat("Speed") <= idleThreshold)
             return false;
 
-        // Read IK weights directly from the animation curves.
         leftWeight = Mathf.Clamp01(animator.GetFloat("LeftFootIKWeight"));
         rightWeight = Mathf.Clamp01(animator.GetFloat("RightFootIKWeight"));
 

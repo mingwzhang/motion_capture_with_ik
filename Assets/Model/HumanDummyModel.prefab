@@ -1766,7 +1766,7 @@ MonoBehaviour:
   deceleration: 12
   jumpHeight: 1.2
   gravity: -15
-  fallDelay: 0.15
+  fallDelay: 0.25
   trackingTarget: {fileID: 6745687042311316627}
   cinemachineFollow: {fileID: 0}
   mouseSensitivity: 0.15
@@ -1777,7 +1777,7 @@ MonoBehaviour:
   maxZoom: 7
   groundLayers:
     serializedVersion: 2
-    m_Bits: 4294967295
+    m_Bits: 55
   edgeSlideSpeed: 0.5
   groundProbeTolerance: 0.02
 --- !u!114 &2856683873183232848
