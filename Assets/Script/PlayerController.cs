@@ -32,6 +32,11 @@ public class CustomThirdPersonController : MonoBehaviour
     [SerializeField] private float minPitch = -60f;
     [SerializeField] private float maxPitch = 70f;
 
+    [Header("Camera Collision")]
+    [SerializeField, Range(0f, 1f)] private float cameraCollisionRadius = 0.12f;
+    [SerializeField, Min(0f)] private float cameraDampingIntoCollision = 0.15f;
+    [SerializeField, Min(0f)] private float cameraDampingFromCollision = 0.35f;
+
     [Header("Zoom")]
     [SerializeField] private float zoomSpeed = 0.5f;
     [SerializeField] private float minZoom = 1.5f;
@@ -87,6 +92,8 @@ public class CustomThirdPersonController : MonoBehaviour
         if (animator != null)
             animator.applyRootMotion = false;
 
+        ConfigureCameraCollision();
+
         footIK = GetComponent<IdleFootIK>();
         ledgeClimb = GetComponent<LedgeClimb>();
         initialPosition = transform.position;
@@ -110,6 +117,7 @@ public class CustomThirdPersonController : MonoBehaviour
         if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         {
             ResetPosition();
+            RotateCamera();
             return;
         }
 
@@ -125,18 +133,14 @@ public class CustomThirdPersonController : MonoBehaviour
             currentAnimation = ledgeClimb.DroppedThisFrame ? "fall" :
                 (ledgeClimb.IsActive ? string.Empty : "Locomotion");
             ZoomCamera();
+            RotateCamera();
             return;
         }
 
         Move();
         JumpAndGravity();
         ZoomCamera();
-    }
-
-    private void LateUpdate()
-    {
-        if (!isPaused)
-            RotateCamera();
+        RotateCamera();
     }
     private void TogglePause()
     {
@@ -313,6 +317,20 @@ public class CustomThirdPersonController : MonoBehaviour
             groundContact = hit;
         }
     }
+    private void ConfigureCameraCollision()
+    {
+        if (cinemachineFollow == null)
+            return;
+
+        // Preserve the existing collision mask and Player ignore tag.
+        // A smaller sphere reduces premature collision detection near ledges.
+        var obstacles = cinemachineFollow.AvoidObstacles;
+        obstacles.CameraRadius = cameraCollisionRadius;
+        obstacles.DampingIntoCollision = cameraDampingIntoCollision;
+        obstacles.DampingFromCollision = cameraDampingFromCollision;
+        cinemachineFollow.AvoidObstacles = obstacles;
+    }
+
     private void RotateCamera()
     {
         if (trackingTarget == null || Mouse.current == null)

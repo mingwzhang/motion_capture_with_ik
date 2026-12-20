@@ -15,7 +15,7 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(CharacterController), typeof(Animator))]
 public class LedgeClimb : MonoBehaviour
 {
-    private enum ClimbState { None, Hanging, Climbing }
+    private enum ClimbState { None, Grabbing, Hanging, Climbing }
 
     [Header("Ledge Detection")]
     [SerializeField] private LayerMask climbableLayers;
@@ -34,7 +34,9 @@ public class LedgeClimb : MonoBehaviour
     [SerializeField] private float landingHeightOffset = 0.03f;
     [SerializeField, Range(0f, 0.9f)] private float climbMoveStart = 0.35f;
     [SerializeField, Range(0.1f, 1f)] private float climbMoveEnd = 0.85f;
-    [SerializeField] private float animationFade = 0.12f;
+    [SerializeField, Min(0.01f)] private float grabTransitionDuration = 0.3f;
+    [SerializeField, Min(0f)] private float climbAnimationFade = 0.28f;
+    [SerializeField, Min(0f)] private float exitAnimationFade = 0.25f;
     [SerializeField, Min(0f)] private float dropRegrabCooldown = 0.5f;
 
     [Header("Debug")]
@@ -50,6 +52,10 @@ public class LedgeClimb : MonoBehaviour
     private Vector3 standPosition;
     private Quaternion ledgeRotation;
     private float climbTimer;
+    private float grabTimer;
+    private Vector3 grabStartPosition;
+    private Quaternion grabStartRotation;
+    private bool climbRequested;
     private float ledgeGrabBlockTimer;
 
     public bool IsActive => state != ClimbState.None;
@@ -74,12 +80,22 @@ public class LedgeClimb : MonoBehaviour
 
         ledgeGrabBlockTimer = Mathf.Max(0f, ledgeGrabBlockTimer - Time.deltaTime);
 
-        if (state == ClimbState.Hanging)
+        if (state == ClimbState.Grabbing || state == ClimbState.Hanging)
         {
-            // Cancel the hang before processing climb input.
+            // Cancel the grab or hang before processing climb input.
             if (Keyboard.current != null && Keyboard.current.cKey.wasPressedThisFrame)
             {
                 DropFromLedge();
+                return true;
+            }
+
+            if (state == ClimbState.Grabbing)
+            {
+                // Remember an early climb input, but finish reaching the ledge first.
+                if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+                    climbRequested = true;
+
+                UpdateGrab();
                 return true;
             }
 
@@ -95,11 +111,7 @@ public class LedgeClimb : MonoBehaviour
                 SetPose(hangPosition, ledgeRotation);
 
             if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
-            {
-                state = ClimbState.Climbing;
-                climbTimer = 0f;
-                animator.CrossFadeInFixedTime("climb", animationFade, 0, 0f);
-            }
+                BeginClimb();
             return true;
         }
 
@@ -358,10 +370,40 @@ public class LedgeClimb : MonoBehaviour
             bodyLocked = true;
         }
 
-        state = ClimbState.Hanging;
-        SetPose(hangPosition, ledgeRotation);
+        state = ClimbState.Grabbing;
+        grabTimer = 0f;
+        grabStartPosition = transform.position;
+        grabStartRotation = transform.rotation;
+        climbRequested = false;
+
         animator.SetFloat("Speed", 0f);
-        animator.CrossFadeInFixedTime("climb_hang", animationFade, 0, 0f);
+        animator.CrossFadeInFixedTime("climb_hang", grabTransitionDuration, 0, 0f);
+    }
+
+    private void UpdateGrab()
+    {
+        grabTimer += Time.deltaTime;
+        float t = Mathf.Clamp01(grabTimer / Mathf.Max(0.01f, grabTransitionDuration));
+        float eased = Mathf.SmoothStep(0f, 1f, t);
+
+        // Smooth both character translation and rotation rather than snapping to the wall.
+        SetPose(Vector3.Lerp(grabStartPosition, hangPosition, eased),
+            Quaternion.Slerp(grabStartRotation, ledgeRotation, eased));
+
+        if (t >= 1f)
+        {
+            state = ClimbState.Hanging;
+            if (climbRequested)
+                BeginClimb();
+        }
+    }
+
+    private void BeginClimb()
+    {
+        state = ClimbState.Climbing;
+        climbTimer = 0f;
+        climbRequested = false;
+        animator.CrossFadeInFixedTime("climb", climbAnimationFade, 0, 0f);
     }
 
     private void UpdateClimb()
@@ -375,7 +417,7 @@ public class LedgeClimb : MonoBehaviour
             if (climbTimer > 3f)
             {
                 Cancel();
-                animator.CrossFadeInFixedTime("Locomotion", animationFade, 0, 0f);
+                animator.CrossFadeInFixedTime("Locomotion", exitAnimationFade, 0, 0f);
             }
             return;
         }
@@ -397,7 +439,7 @@ public class LedgeClimb : MonoBehaviour
         {
             SetPose(standPosition, ledgeRotation);
             Cancel();
-            animator.CrossFadeInFixedTime("Locomotion", animationFade, 0, 0f);
+            animator.CrossFadeInFixedTime("Locomotion", exitAnimationFade, 0, 0f);
         }
     }
 
@@ -417,12 +459,14 @@ public class LedgeClimb : MonoBehaviour
         Cancel();
         ledgeGrabBlockTimer = dropRegrabCooldown;
         DroppedThisFrame = true;
-        animator.CrossFadeInFixedTime("fall", animationFade, 0, 0f);
+        animator.CrossFadeInFixedTime("fall", exitAnimationFade, 0, 0f);
     }
 
     public void Cancel()
     {
         state = ClimbState.None;
+        climbRequested = false;
+        grabTimer = 0f;
         ledgeGrabBlockTimer = 0f;
         DroppedThisFrame = false;
         if (body != null && bodyLocked)
