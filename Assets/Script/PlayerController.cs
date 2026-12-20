@@ -117,12 +117,13 @@ public class CustomThirdPersonController : MonoBehaviour
         if (ledgeClimb != null && ledgeClimb.Tick())
         {
             currentSpeed = 0f;
-            verticalVelocity = 0f;
-            fallTimer = 0f;
+            verticalVelocity = ledgeClimb.DroppedThisFrame ? -2f : 0f;
+            fallTimer = ledgeClimb.DroppedThisFrame ? fallDelay : 0f;
             moveDirection = Vector3.zero;
             edgeSlideDirection = Vector3.zero;
             groundContact = null;
-            currentAnimation = ledgeClimb.IsActive ? string.Empty : "Locomotion";
+            currentAnimation = ledgeClimb.DroppedThisFrame ? "fall" :
+                (ledgeClimb.IsActive ? string.Empty : "Locomotion");
             ZoomCamera();
             return;
         }
@@ -342,15 +343,17 @@ public class CustomThirdPersonController : MonoBehaviour
 
     private void OnGUI()
     {
-        GUI.Box(new Rect(10, 10, 220, 110), "");
+        GUI.Box(new Rect(10, 10, 260, 150), "");
 
         GUI.contentColor = footIK != null && footIK.IKEnabled ? Color.green : Color.red;
         GUI.Label(new Rect(20, 15, 200, 25), "Foot IK: " + (footIK == null ? "Unavailable" : footIK.IKEnabled ? "ON" : "OFF"));
 
         GUI.contentColor = Color.white;
-        GUI.Label(new Rect(20, 40, 200, 25), "I - Toggle IK");
-        GUI.Label(new Rect(20, 60, 200, 25), "R - Reset Position");
-        GUI.Label(new Rect(20, 80, 200, 25), "Esc / P - Pause / Resume");
+        GUI.Label(new Rect(20, 40, 240, 25), "Space - Jump / Climb Up");
+        GUI.Label(new Rect(20, 60, 240, 25), "C - Drop from Ledge");
+        GUI.Label(new Rect(20, 80, 240, 25), "I - Toggle IK");
+        GUI.Label(new Rect(20, 100, 240, 25), "R - Reset Position");
+        GUI.Label(new Rect(20, 120, 240, 25), "Esc / P - Pause / Resume");
 
         if (isPaused)
             GUI.Box(new Rect(Screen.width / 2f - 100, Screen.height / 2f - 25, 200, 50), "PAUSED");

@@ -35,6 +35,7 @@ public class LedgeClimb : MonoBehaviour
     [SerializeField, Range(0f, 0.9f)] private float climbMoveStart = 0.35f;
     [SerializeField, Range(0.1f, 1f)] private float climbMoveEnd = 0.85f;
     [SerializeField] private float animationFade = 0.12f;
+    [SerializeField, Min(0f)] private float dropRegrabCooldown = 0.5f;
 
     [Header("Debug")]
     [SerializeField] private bool showDebugRays = true;
@@ -49,8 +50,10 @@ public class LedgeClimb : MonoBehaviour
     private Vector3 standPosition;
     private Quaternion ledgeRotation;
     private float climbTimer;
+    private float ledgeGrabBlockTimer;
 
     public bool IsActive => state != ClimbState.None;
+    public bool DroppedThisFrame { get; private set; }
     public Vector3 LedgePoint { get; private set; }
     public Vector3 LedgeNormal { get; private set; }
 
@@ -65,17 +68,26 @@ public class LedgeClimb : MonoBehaviour
     // True means climbing owns movement for this frame.
     public bool Tick()
     {
+        DroppedThisFrame = false;
         if (!isActiveAndEnabled)
             return false;
 
+        ledgeGrabBlockTimer = Mathf.Max(0f, ledgeGrabBlockTimer - Time.deltaTime);
+
         if (state == ClimbState.Hanging)
         {
+            // Cancel the hang before processing climb input.
+            if (Keyboard.current != null && Keyboard.current.cKey.wasPressedThisFrame)
+            {
+                DropFromLedge();
+                return true;
+            }
+
             // Adapted from OnStatePhysicsUpdate: re-evaluate the ledge and stick to it.
             if (!CanGrabLedge())
             {
-                Cancel();
-                animator.CrossFadeInFixedTime("fall", animationFade, 0, 0f);
-                return false;
+                DropFromLedge();
+                return true;
             }
 
             if ((transform.position - hangPosition).sqrMagnitude > 0.000001f ||
@@ -98,7 +110,7 @@ public class LedgeClimb : MonoBehaviour
         }
 
         // Grab only while airborne. Ordinary walking and running are unaffected.
-        if (!controller.isGrounded && CanGrabLedge())
+        if (!controller.isGrounded && ledgeGrabBlockTimer <= 0f && CanGrabLedge())
         {
             BeginHang();
             return true;
@@ -398,9 +410,21 @@ public class LedgeClimb : MonoBehaviour
         controller.enabled = wasEnabled;
     }
 
+    // Adapted from LedgeGrabState's ledge grab block counter: briefly disable
+    // ledge grabbing after releasing, so the airborne character can fall clear.
+    private void DropFromLedge()
+    {
+        Cancel();
+        ledgeGrabBlockTimer = dropRegrabCooldown;
+        DroppedThisFrame = true;
+        animator.CrossFadeInFixedTime("fall", animationFade, 0, 0f);
+    }
+
     public void Cancel()
     {
         state = ClimbState.None;
+        ledgeGrabBlockTimer = 0f;
+        DroppedThisFrame = false;
         if (body != null && bodyLocked)
         {
             body.isKinematic = bodyWasKinematic;
