@@ -57,6 +57,7 @@ public class CustomThirdPersonController : MonoBehaviour
     private string currentAnimation = "Locomotion";
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
     private IdleFootIK footIK;
+    private LedgeClimb ledgeClimb;
     private Vector3 initialPosition;
     private Quaternion initialRotation;
     private bool isPaused;
@@ -87,6 +88,7 @@ public class CustomThirdPersonController : MonoBehaviour
             animator.applyRootMotion = false;
 
         footIK = GetComponent<IdleFootIK>();
+        ledgeClimb = GetComponent<LedgeClimb>();
         initialPosition = transform.position;
         initialRotation = transform.rotation;
     }
@@ -111,6 +113,20 @@ public class CustomThirdPersonController : MonoBehaviour
             return;
         }
 
+        // Ledge climbing temporarily owns movement and gravity.
+        if (ledgeClimb != null && ledgeClimb.Tick())
+        {
+            currentSpeed = 0f;
+            verticalVelocity = 0f;
+            fallTimer = 0f;
+            moveDirection = Vector3.zero;
+            edgeSlideDirection = Vector3.zero;
+            groundContact = null;
+            currentAnimation = ledgeClimb.IsActive ? string.Empty : "Locomotion";
+            ZoomCamera();
+            return;
+        }
+
         Move();
         JumpAndGravity();
         ZoomCamera();
@@ -131,6 +147,9 @@ public class CustomThirdPersonController : MonoBehaviour
     }
     private void ResetPosition()
     {
+        if (ledgeClimb != null)
+            ledgeClimb.Cancel();
+
         controller.enabled = false;
         transform.SetPositionAndRotation(initialPosition, initialRotation);
         controller.enabled = true;
