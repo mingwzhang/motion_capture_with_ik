@@ -1,3 +1,12 @@
+// Portions adapted from Unity.CharacterController Samples (LedgeGrabState.cs).
+// Copyright (c) 2022 Unity Technologies ApS.
+// Licensed under the Unity Companion License for Unity-dependent projects.
+// Full license and original notices: UnityCharacterControllerSamples-LICENSE.md
+// https://unity.com/legal/licenses/unity-companion-license
+// Source: https://github.com/Unity-Technologies/CharacterControllerSamples/blob/08b0dc9289faf7456c042b39efbf2a9087295411/Platformer/Assets/Scripts/Character/States/LedgeGrabState.cs
+// Adapted for UnityEngine.CharacterController, Animator, and Input System.
+// The animation timing, Rigidbody handling, and return to locomotion are custom project code.
+
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -10,11 +19,12 @@ public class LedgeClimb : MonoBehaviour
 
     [Header("Ledge Detection")]
     [SerializeField] private LayerMask climbableLayers;
-    [SerializeField] private float wallCheckHeight = 1.1f;
     [SerializeField] private float wallCheckDistance = 0.9f;
     [SerializeField] private float minLedgeHeight = 1.3f;
     [SerializeField] private float maxLedgeHeight = 2.2f;
     [SerializeField] private float ledgeInset = 0.08f;
+    [SerializeField] private float ledgeSideProbingLength = 0.2f;
+    [SerializeField] private float ledgeSurfaceObstructionProbingHeight = 0.35f;
     [SerializeField] private float maxTopAngle = 20f;
 
     [Header("Hanging and Climbing")]
@@ -60,6 +70,18 @@ public class LedgeClimb : MonoBehaviour
 
         if (state == ClimbState.Hanging)
         {
+            // Adapted from OnStatePhysicsUpdate: re-evaluate the ledge and stick to it.
+            if (!CanGrabLedge())
+            {
+                Cancel();
+                animator.CrossFadeInFixedTime("fall", animationFade, 0, 0f);
+                return false;
+            }
+
+            if ((transform.position - hangPosition).sqrMagnitude > 0.000001f ||
+                Quaternion.Angle(transform.rotation, ledgeRotation) > 0.1f)
+                SetPose(hangPosition, ledgeRotation);
+
             if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
             {
                 state = ClimbState.Climbing;
@@ -76,7 +98,7 @@ public class LedgeClimb : MonoBehaviour
         }
 
         // Grab only while airborne. Ordinary walking and running are unaffected.
-        if (!controller.isGrounded && TryFindLedge())
+        if (!controller.isGrounded && CanGrabLedge())
         {
             BeginHang();
             return true;
@@ -85,59 +107,148 @@ public class LedgeClimb : MonoBehaviour
         return false;
     }
 
-    private bool TryFindLedge()
+    #region Adapted from Unity CharacterControllerSamples LedgeGrabState
+
+    // Source: CanGrabLedge(...) (lines 209-252). The ECS sample also prevents
+    // grabbing while rising. This project allows grabbing on either airborne phase.
+    private bool CanGrabLedge()
     {
+        return LedgeDetection(transform.position, transform.rotation);
+    }
+
+    // Source: LedgeDetection(...) (lines 254-472).
+    // The detection sequence is ported from the sample's KinematicCharacterUtilities
+    // to the GameObject CharacterController and UnityEngine.Physics.
+    private bool LedgeDetection(Vector3 atCharacterTranslation, Quaternion atCharacterRotation)
+    {
+        const float ledgeProbingToleranceOffset = 0.04f;
+
         if (climbableLayers.value == 0)
             return false;
 
-        Vector3 root = transform.position;
-        Vector3 forward = transform.forward;
-        Vector3 wallOrigin = root + Vector3.up * wallCheckHeight;
+        Vector3 currentCharacterForward = atCharacterRotation * Vector3.forward;
+        Vector3 currentCharacterRight = atCharacterRotation * Vector3.right;
 
-        DrawRay(wallOrigin, forward * wallCheckDistance, Color.yellow);
-        if (!Physics.Raycast(wallOrigin, forward, out RaycastHit wall,
-            wallCheckDistance, climbableLayers, QueryTriggerInteraction.Ignore))
+        // Original step: cast the character collider forward against the ledge wall.
+        // Preserve the previous root-to-wall detection reach despite using a capsule.
+        float forwardDepthOfLedgeDetectionPoint = Mathf.Max(0.05f, wallCheckDistance - controller.radius);
+        Vector3 wallDebugOrigin = atCharacterTranslation + atCharacterRotation * controller.center;
+        DrawRay(wallDebugOrigin, currentCharacterForward * wallCheckDistance, Color.yellow);
+
+        bool forwardHitDetected = CastCharacterCapsule(
+            atCharacterTranslation, atCharacterRotation, currentCharacterForward,
+            forwardDepthOfLedgeDetectionPoint, climbableLayers, out RaycastHit forwardHit);
+
+        if (!forwardHitDetected)
             return false;
 
-        // Ignore floors and ramps: only grab roughly vertical walls.
-        if (Mathf.Abs(wall.normal.y) > 0.25f)
+        // Original step: cancel if the current capsule position is obstructed.
+        if (!HasRoomAt(atCharacterTranslation, atCharacterRotation))
             return false;
 
-        Vector3 outward = Vector3.ProjectOnPlane(wall.normal, Vector3.up).normalized;
-        if (Vector3.Dot(forward, -outward) < 0.5f)
+        // Custom restriction: the demo only allows near-vertical climbable walls.
+        if (Mathf.Abs(forwardHit.normal.y) > 0.25f)
             return false;
 
-        // Cast downward just inside the wall to find its upper edge.
-        Vector3 edgeOrigin = wall.point - outward * ledgeInset;
-        edgeOrigin.y = root.y + maxLedgeHeight + 0.2f;
-        float topCheckDistance = maxLedgeHeight - minLedgeHeight + 0.4f;
-
-        DrawRay(edgeOrigin, Vector3.down * topCheckDistance, Color.cyan);
-        if (!Physics.Raycast(edgeOrigin, Vector3.down, out RaycastHit top,
-            topCheckDistance, climbableLayers, QueryTriggerInteraction.Ignore))
+        Vector3 outward = Vector3.ProjectOnPlane(forwardHit.normal, Vector3.up).normalized;
+        if (Vector3.Dot(currentCharacterForward, -outward) < 0.5f)
             return false;
 
-        float ledgeHeight = top.point.y - root.y;
+        // Original step: raycast down at the world-space ledge detection point.
+        // Modification: use the detected wall face and our configurable height range.
+        Vector3 worldSpaceLedgeDetectionPoint = forwardHit.point - outward * ledgeInset;
+        worldSpaceLedgeDetectionPoint.y = atCharacterTranslation.y + minLedgeHeight;
+
+        float surfaceProbingHeight = Mathf.Max(0f, maxLedgeHeight - minLedgeHeight);
+        Vector3 startPointOfSurfaceDetectionRaycast = worldSpaceLedgeDetectionPoint +
+            Vector3.up * (surfaceProbingHeight + ledgeProbingToleranceOffset);
+        float surfaceRaycastLength = surfaceProbingHeight + 2f * ledgeProbingToleranceOffset;
+
+        bool surfaceRaycastHitDetected = RaycastLedgeSurface(
+            startPointOfSurfaceDetectionRaycast, surfaceRaycastLength, out RaycastHit surfaceRaycastHit);
+
+        // Original step: if the center ray misses, try the right and then the left.
+        if (!surfaceRaycastHitDetected)
+        {
+            Vector3 rightStartPointOfSurfaceDetectionRaycast =
+                startPointOfSurfaceDetectionRaycast + currentCharacterRight * ledgeSideProbingLength;
+            surfaceRaycastHitDetected = RaycastLedgeSurface(
+                rightStartPointOfSurfaceDetectionRaycast, surfaceRaycastLength, out surfaceRaycastHit);
+        }
+
+        if (!surfaceRaycastHitDetected)
+        {
+            Vector3 leftStartPointOfSurfaceDetectionRaycast =
+                startPointOfSurfaceDetectionRaycast - currentCharacterRight * ledgeSideProbingLength;
+            surfaceRaycastHitDetected = RaycastLedgeSurface(
+                leftStartPointOfSurfaceDetectionRaycast, surfaceRaycastLength, out surfaceRaycastHit);
+        }
+
+        if (!surfaceRaycastHitDetected)
+            return false;
+
+        // Original step: reject dynamic surfaces. This demo also uses static ledges.
+        if (surfaceRaycastHit.rigidbody != null && !surfaceRaycastHit.rigidbody.isKinematic)
+            return false;
+
+        float ledgeHeight = surfaceRaycastHit.point.y - atCharacterTranslation.y;
         if (ledgeHeight < minLedgeHeight || ledgeHeight > maxLedgeHeight ||
-            Vector3.Angle(top.normal, Vector3.up) > maxTopAngle)
+            Vector3.Angle(surfaceRaycastHit.normal, Vector3.up) > maxTopAngle)
             return false;
 
-        Vector3 edge = new Vector3(wall.point.x, top.point.y, wall.point.z);
+        // Adapted wall alignment: project the surface hit back to the wall plane.
+        // This also preserves the lateral position of a successful side probe.
+        Vector3 edge = surfaceRaycastHit.point -
+            outward * Vector3.Dot(surfaceRaycastHit.point - forwardHit.point, outward);
         Quaternion facing = Quaternion.LookRotation(-outward, Vector3.up);
 
-        // Verify that the platform extends far enough to stand on.
+        // Custom addition: verify the platform extends far enough behind the edge.
         float inset = Mathf.Max(landingInset, controller.radius + 0.1f);
         Vector3 landingOrigin = edge - outward * inset + Vector3.up * 0.3f;
         DrawRay(landingOrigin, Vector3.down * 0.6f, Color.magenta);
         if (!Physics.Raycast(landingOrigin, Vector3.down, out RaycastHit landing,
             0.6f, climbableLayers, QueryTriggerInteraction.Ignore) ||
             Mathf.Abs(landing.point.y - edge.y) > 0.1f ||
-            Vector3.Angle(landing.normal, Vector3.up) > maxTopAngle)
+            Vector3.Angle(landing.normal, Vector3.up) > maxTopAngle ||
+            (landing.rigidbody != null && !landing.rigidbody.isKinematic))
             return false;
 
+        // Original step: cast the standing capsule down from above the ledge to
+        // find the standing translation, checking for obstructions and support.
+        float obstructionHeight = Mathf.Max(0.05f, ledgeSurfaceObstructionProbingHeight);
+        Vector3 startPointOfSurfaceObstructionDetectionCast = landing.point +
+            Vector3.up * obstructionHeight;
+
+        bool isObstructedAtSurface = !HasRoomAt(startPointOfSurfaceObstructionDetectionCast, facing);
+        if (isObstructedAtSurface)
+            return false;
+
+        DrawRay(startPointOfSurfaceObstructionDetectionCast,
+            Vector3.down * (obstructionHeight + ledgeProbingToleranceOffset), Color.green);
+
+        if (!CastCharacterCapsule(startPointOfSurfaceObstructionDetectionCast,
+            facing, Vector3.down, obstructionHeight + ledgeProbingToleranceOffset, ~0,
+            out RaycastHit surfaceHit))
+            return false;
+
+        if (surfaceHit.distance <= 0f ||
+            Mathf.Abs(surfaceHit.point.y - landing.point.y) > 0.1f)
+            return false;
+
+        // Equivalent of the original sample's IsGroundedOnHit.
+        bool wouldBeGroundedOnLedgeSurfaceHit =
+            Vector3.Angle(surfaceHit.normal, Vector3.up) <= Mathf.Min(controller.slopeLimit, maxTopAngle);
+
+        if (!wouldBeGroundedOnLedgeSurfaceHit)
+            return false;
+
+        Vector3 characterTranslationAtLedgeSurface =
+            startPointOfSurfaceObstructionDetectionCast - Vector3.up * surfaceHit.distance;
+
+        // Custom offsets for the project's Mixamo hanging and climbing animations.
         Vector3 hang = edge + outward * (controller.radius + hangWallGap)
             - Vector3.up * hangHeightOffset;
-        Vector3 stand = landing.point + Vector3.up * landingHeightOffset;
+        Vector3 stand = characterTranslationAtLedgeSurface + Vector3.up * landingHeightOffset;
 
         if (!HasRoomAt(hang, facing) || !HasRoomAt(stand, facing))
             return false;
@@ -150,24 +261,74 @@ public class LedgeClimb : MonoBehaviour
         return true;
     }
 
-    // Check the full player capsule, ignoring the player's own colliders.
+    // Replaces the sample's RaycastClosestCollisions for GameObject physics.
+    private bool RaycastLedgeSurface(Vector3 origin, float length, out RaycastHit hit)
+    {
+        DrawRay(origin, Vector3.down * length, Color.cyan);
+        return Physics.Raycast(origin, Vector3.down, out hit, length,
+            climbableLayers, QueryTriggerInteraction.Ignore) && hit.distance > 0f;
+    }
+
+    // Replaces KinematicCharacterUtilities.CastColliderClosestCollisions.
+    private bool CastCharacterCapsule(Vector3 root, Quaternion rotation, Vector3 direction,
+        float distance, LayerMask mask, out RaycastHit closestHit)
+    {
+        GetCapsule(root, rotation, out Vector3 top, out Vector3 bottom, out float radius);
+        RaycastHit[] hits = Physics.CapsuleCastAll(top, bottom, radius, direction,
+            distance, mask, QueryTriggerInteraction.Ignore);
+        closestHit = default;
+        float closestDistance = float.PositiveInfinity;
+
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == null || IsOwnCollider(hit.collider))
+                continue;
+
+            if (hit.distance < closestDistance)
+            {
+                closestHit = hit;
+                closestDistance = hit.distance;
+            }
+        }
+
+        return closestHit.collider != null;
+    }
+
+    // Replaces the sample's overlap/distance query.
     private bool HasRoomAt(Vector3 root, Quaternion rotation)
     {
-        Vector3 center = root + rotation * controller.center;
-        float radius = Mathf.Max(0.01f, controller.radius - 0.01f);
-        float halfSegment = Mathf.Max(0f, controller.height * 0.5f - controller.radius);
+        GetCapsule(root, rotation, out Vector3 top, out Vector3 bottom, out float radius);
         Collider[] overlaps = Physics.OverlapCapsule(
-            center + Vector3.up * halfSegment,
-            center - Vector3.up * halfSegment,
-            radius, ~0, QueryTriggerInteraction.Ignore);
+            top, bottom, radius, ~0, QueryTriggerInteraction.Ignore);
 
         foreach (Collider hit in overlaps)
         {
-            if (hit.transform != transform && !hit.transform.IsChildOf(transform))
+            if (!IsOwnCollider(hit))
                 return false;
         }
         return true;
     }
+
+    private void GetCapsule(Vector3 root, Quaternion rotation,
+        out Vector3 top, out Vector3 bottom, out float radius)
+    {
+        // The project uses an upright, unit-scale CharacterController.
+        Vector3 center = root + rotation * controller.center;
+        float halfSegment = Mathf.Max(0f, controller.height * 0.5f - controller.radius);
+        // A small skin tolerance prevents casts from starting exactly on the wall.
+        radius = Mathf.Max(0.01f, controller.radius - 0.01f);
+        top = center + Vector3.up * halfSegment;
+        bottom = center - Vector3.up * halfSegment;
+    }
+
+    private bool IsOwnCollider(Collider hit)
+    {
+        return hit.transform == transform || hit.transform.IsChildOf(transform);
+    }
+
+    #endregion
+
+    #region Custom project animation and movement integration
 
     private void BeginHang()
     {
@@ -251,6 +412,8 @@ public class LedgeClimb : MonoBehaviour
     {
         Cancel();
     }
+
+    #endregion
 
     private void DrawRay(Vector3 origin, Vector3 direction, Color color)
     {
