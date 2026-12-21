@@ -16,17 +16,18 @@
 // ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using UnityEngine;
-
-// Idle foot placement adapted from OpenKCC.
+// Adapted from OpenKCC Foot.cs, HumanoidFootIK.cs and FootTarget.cs.
 // https://github.com/nicholas-maltbie/OpenKCC
+// Project additions: locomotion weights, climbing handoff, ray visualization and idle-state checks.
+
+using UnityEngine;
 
 [RequireComponent(typeof(Animator))]
 public class IdleFootIK : MonoBehaviour
 {
-    #region Original OpenKCC Code
+    #region OpenKCC-derived helpers
 
-    // Source: Foot.cs
+    // Adapted from OpenKCC Foot.cs.
     public enum Foot
     {
         Unspecified,
@@ -34,7 +35,6 @@ public class IdleFootIK : MonoBehaviour
         RightFoot,
     }
 
-    // Source: HumanoidFootIK.cs
     private Animator animator;
     private float hipOffsetSpeed;
     private float hipOffset;
@@ -58,13 +58,14 @@ public class IdleFootIK : MonoBehaviour
     private LineRenderer leftRay;
     private LineRenderer rightRay;
 
+    // Adapted from HumanoidFootIK.cs.
     private Transform GetFootTransform(Foot foot)
     {
         HumanBodyBones footBone = foot == Foot.LeftFoot ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot;
         return animator.GetBoneTransform(footBone);
     }
 
-    private bool GetFootGroundedTransform(Foot foot, out Vector3 groundedPos, out Quaternion rotation, out Vector3 groundNormal, out GameObject floor, out Vector3 footForward)
+    private bool GetFootGroundedTransform(Foot foot, out Vector3 groundedPos, out Quaternion rotation, out Vector3 groundNormal)
     {
         HumanBodyBones kneeBone = foot == Foot.LeftFoot ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg;
         Transform kneeTransform = animator.GetBoneTransform(kneeBone);
@@ -72,8 +73,8 @@ public class IdleFootIK : MonoBehaviour
         Transform hipTransform = animator.GetBoneTransform(HumanBodyBones.Hips);
 
         var heightOffset = Vector3.Project(kneeTransform.position - footTransform.position, Vector3.up);
-        bool grounded = GetFootGroundedInfo(footTransform.position + heightOffset, out groundedPos, out groundNormal, out floor);
-        footForward = Vector3.ProjectOnPlane(hipTransform.forward, groundNormal);
+        bool grounded = GetFootGroundedInfo(footTransform.position + heightOffset, out groundedPos, out groundNormal);
+        Vector3 footForward = Vector3.ProjectOnPlane(hipTransform.forward, groundNormal);
         rotation = Quaternion.LookRotation(footForward, groundNormal);
 
         LineRenderer line = foot == Foot.LeftFoot ? leftRay : rightRay;
@@ -86,19 +87,16 @@ public class IdleFootIK : MonoBehaviour
         line.endColor = line.startColor;
 
         return grounded;
-
     }
 
     #endregion
 
-
-    #region Modified OpenKCC Code
+    #region Adapted foot placement and integration
 
     public void Awake()
     {
         animator = GetComponent<Animator>();
 
-        // Custom addition: Reference the existing CharacterController.
         controller = GetComponentInParent<CharacterController>();
 
         locomotionFootIK = GetComponent<LocomotionFootIK>();
@@ -115,8 +113,7 @@ public class IdleFootIK : MonoBehaviour
         leftRay.enabled = false;
         rightRay.enabled = false;
 
-        // Custom addition: ClimbIK owns both foot goals while ledge climbing.
-        // Do not overwrite them or offset the pelvis in this callback.
+        // ClimbIK controls the feet during ledge climbing.
         if (climbIK != null && climbIK.OwnsFeet)
         {
             ikWeight = 0f;
@@ -127,7 +124,6 @@ public class IdleFootIK : MonoBehaviour
             return;
         }
 
-        // Toggle all foot IK and hip adjustment.
         if (!IKEnabled)
         {
             ikWeight = 0f;
@@ -141,7 +137,7 @@ public class IdleFootIK : MonoBehaviour
             return;
         }
 
-        // Walking and running IK.
+        // Project locomotion IK weights.
         if (locomotionFootIK != null && locomotionFootIK.TryGetWeights(idleThreshold, out float leftWeight, out float rightWeight))
         {
             ikWeight = 0f;
@@ -149,7 +145,6 @@ public class IdleFootIK : MonoBehaviour
             leftOffset = UpdateFootIKState(Foot.LeftFoot, leftWeight, false);
             rightOffset = UpdateFootIKState(Foot.RightFoot, rightWeight, false);
 
-            // Curve-weighted hip adjustment.
             float locomotionHipOffset = Mathf.Clamp(Mathf.Min(leftOffset * leftWeight, rightOffset * rightWeight), -maxHipOffset, 0f);
             hipOffset = Mathf.SmoothDamp(hipOffset, locomotionHipOffset, ref hipOffsetSpeed, hipSmoothTime, Mathf.Infinity, Time.deltaTime);
 
@@ -157,7 +152,6 @@ public class IdleFootIK : MonoBehaviour
             return;
         }
 
-        // Existing idle IK.
         float targetWeight = IsIdling() ? 1f : 0f;
         ikWeight = Mathf.MoveTowards(ikWeight, targetWeight, ikBlendSpeed * Time.deltaTime);
 
@@ -179,14 +173,12 @@ public class IdleFootIK : MonoBehaviour
         animator.bodyPosition += Vector3.up * hipOffset * ikWeight;
     }
 
-    // Modified: Removed stride and foot state management.
     private void UpdateFootTargets()
     {
         leftOffset = UpdateFootIKState(Foot.LeftFoot, ikWeight);
         rightOffset = UpdateFootIKState(Foot.RightFoot, ikWeight);
     }
 
-    // Modified: Removed FootTarget dependency and overlap correction.
     private float UpdateFootIKState(Foot foot, float weight, bool applyRotation = true)
     {
         AvatarIKGoal goal = foot == Foot.LeftFoot ? AvatarIKGoal.LeftFoot : AvatarIKGoal.RightFoot;
@@ -197,9 +189,9 @@ public class IdleFootIK : MonoBehaviour
             return 0f;
         }
 
-        if (GetFootGroundedTransform(foot, out Vector3 groundedPos, out Quaternion rotation, out Vector3 groundNormal, out GameObject floor, out Vector3 footForward))
+        if (GetFootGroundedTransform(foot, out Vector3 groundedPos, out Quaternion rotation, out Vector3 groundNormal))
         {
-            // Adapted from OpenKCC's FootTarget.FootIKTargetPos().
+            // Adapted from FootTarget.FootIKTargetPos().
             Vector3 targetFootPosition = groundedPos + groundNormal * footGroundedHeight;
 
             animator.SetIKPosition(goal, targetFootPosition);
@@ -214,21 +206,17 @@ public class IdleFootIK : MonoBehaviour
         return 0f;
     }
 
-    private bool GetFootGroundedInfo(Vector3 sourcePos, out Vector3 groundedPos, out Vector3 groundNormal, out GameObject floor)
+    private bool GetFootGroundedInfo(Vector3 sourcePos, out Vector3 groundedPos, out Vector3 groundNormal)
     {
-        // Modified: Replace OpenKCC's raycast helper with Physics.Raycast.
+        // GameObject raycast in place of the OpenKCC helper.
         bool grounded = Physics.Raycast(sourcePos, Vector3.down, out RaycastHit hitInfo, groundCheckDist, feetCollisionDetection, QueryTriggerInteraction.Ignore);
 
-        // Custom addition: Reject steep surfaces.
         if (grounded && Vector3.Angle(hitInfo.normal, Vector3.up) > maxGroundAngle)
             grounded = false;
 
-        // Original OpenKCC code.
         groundedPos = grounded ? hitInfo.point : Vector3.zero;
         groundNormal = grounded ? hitInfo.normal : Vector3.up;
-        floor = grounded ? hitInfo.collider?.gameObject : null;
 
-        // Custom addition: Visualize raycasts and surface normals.
         Debug.DrawRay(sourcePos, Vector3.down * groundCheckDist, Color.yellow);
 
         if (grounded)
@@ -237,13 +225,11 @@ public class IdleFootIK : MonoBehaviour
         return grounded;
     }
 
-    // Modified: Use stored foot offsets.
     public float GetTargetHipOffset()
     {
         return Mathf.Min(leftOffset, rightOffset);
     }
 
-    // Modified: Removed FootTarget dependency.
     private float GetVerticalOffsetByFoot(Foot foot, Vector3 targetFootPosition)
     {
         Transform hipTransform = animator.GetBoneTransform(HumanBodyBones.Hips);
@@ -271,8 +257,7 @@ public class IdleFootIK : MonoBehaviour
 
     #endregion
 
-
-    #region Custom Implementation
+    #region Project idle-state checks
 
     [Header("Idle IK")]
     [SerializeField] private float idleThreshold = 0.001f;
@@ -284,7 +269,6 @@ public class IdleFootIK : MonoBehaviour
     private float leftOffset;
     private float rightOffset;
 
-    // Detect idle animation within the Locomotion blend tree.
     private bool IsIdling()
     {
         AnimatorStateInfo state = animator.GetCurrentAnimatorStateInfo(0);
@@ -302,7 +286,6 @@ public class IdleFootIK : MonoBehaviour
         return isIdle && velocity.magnitude <= 0.05f;
     }
 
-    // Disable IK and restore the original animation.
     private void ResetFootIK(AvatarIKGoal goal)
     {
         animator.SetIKPositionWeight(goal, 0f);

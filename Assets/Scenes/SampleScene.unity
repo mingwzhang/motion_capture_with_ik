@@ -221,37 +221,6 @@ MonoBehaviour:
     CameraRadius: 0.2
     DampingIntoCollision: 0
     DampingFromCollision: 0.3
---- !u!1 &322996435
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 322996436}
-  m_Layer: 0
-  m_Name: HangRef
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &322996436
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 322996435}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 2.3, z: 0.1}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1530558400}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &330585543
 GameObject:
   m_ObjectHideFlags: 0
@@ -457,7 +426,7 @@ Light:
   m_InnerSpotAngle: 21.80208
   m_CookieSize2D: {x: 10, y: 10}
   m_Shadows:
-    m_Type: 2
+    m_Type: 0
     m_Resolution: -1
     m_CustomResolution: -1
     m_Strength: 1
@@ -7003,34 +6972,17 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: jumpHeight
-      value: 2
-      objectReference: {fileID: 0}
-    - target: {fileID: 2256308747249871078, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: cinemachineFollow
       value: 
       objectReference: {fileID: 217024750}
-    - target: {fileID: 4037242472617235598, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      propertyPath: m_Radius
-      value: 0.25
-      objectReference: {fileID: 0}
     - target: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
       propertyPath: m_Name
       value: HumanDummyModel
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
-    m_AddedGameObjects:
-    - targetCorrespondingSourceObject: {fileID: 2039573114398246550, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 322996436}
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      insertIndex: 5
-      addedObject: {fileID: 1530558407}
-    - targetCorrespondingSourceObject: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1530558408}
+    m_AddedGameObjects: []
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
 --- !u!1 &659511733
 GameObject:
@@ -9450,88 +9402,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1461186665}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &1530558399 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 7812830377622488839, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-  m_PrefabInstance: {fileID: 562420992}
-  m_PrefabAsset: {fileID: 0}
---- !u!4 &1530558400 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: 2039573114398246550, guid: 1226eb818db01b04cb4ba4adc9af9337, type: 3}
-  m_PrefabInstance: {fileID: 562420992}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &1530558407
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1530558399}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 93a7c25fe2864e9c877d79e41a49ed61, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::LedgeClimb
-  climbableLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  wallCheckDistance: 0.9
-  minLedgeHeight: 1.8
-  maxLedgeHeight: 2.2
-  ledgeInset: 0.08
-  ledgeSideProbingLength: 0.2
-  ledgeSurfaceObstructionProbingHeight: 0.35
-  maxTopAngle: 20
-  hangHeightOffset: 1.75
-  hangWallGap: 0.12
-  landingInset: 0.45
-  landingHeightOffset: 0.03
-  grabTransitionDuration: 0.3
-  climbAnimationFade: 0.28
-  exitAnimationFade: 0.25
-  dropRegrabCooldown: 0.5
-  matchLandingTarget: 1
-  landingMatchStart: 0.45
-  landingMatchEnd: 0.98
-  logClimbRootMotion: 1
-  hangReference: {fileID: 322996436}
-  standReference: {fileID: 0}
-  showDebugRays: 1
-  showReferenceGizmos: 1
-  showTargetCapsules: 1
---- !u!114 &1530558408
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1530558399}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 50f37aeceff2d854eaf33eccdac49134, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ClimbIK
-  useHandIK: 1
-  handPositionWeight: 1
-  handRotationWeight: 0
-  handGripInset: 0.04
-  handHeightOffset: 0.04
-  maxHandHalfWidth: 0.5
-  useWallFootIK: 0
-  usePlatformFootIK: 1
-  footPositionWeight: 1
-  footRotationWeight: 0
-  wallFootOffset: 0.12
-  platformFootOffset: 0.12
-  alignBodyToContacts: 1
-  maxBodyDrop: 1.5
-  contactLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  probeDistance: 0.5
-  blendSpeed: 8
-  showTargets: 1
-  showFootProbes: 1
 --- !u!1 &1545927993
 GameObject:
   m_ObjectHideFlags: 0

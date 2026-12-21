@@ -1,4 +1,4 @@
-// Notices for the OpenKCC-derived portion of the existing foot-probe approach.
+// OpenKCC-derived foot probing:
 // Copyright (C) 2023 Nicholas Maltbie
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
@@ -17,18 +17,14 @@
 // ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Climb-specific IK integration for the existing LedgeClimb and IdleFootIK.
-// Unity's official humanoid IK example and API:
+// Humanoid IK based on Unity's IK example and API:
 // https://docs.unity3d.com/6000.0/Documentation/Manual/InverseKinematics.html
 // https://docs.unity3d.com/6000.0/Documentation/ScriptReference/MonoBehaviour.OnAnimatorIK.html
-// https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Animator.SetIKPosition.html
-// https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Animator.SetIKRotation.html
-// Foot surface probing follows the project's existing OpenKCC-based IdleFootIK
-// approach (raycast, contact normal, ankle offset), adapted for walls and tops.
-// OpenKCC: https://github.com/nicholas-maltbie/OpenKCC
-// The automatic wrist projection, cached grip spacing, and phase weights are custom.
-// Body height correction follows the existing IdleFootIK use of animator.bodyPosition:
 // https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Animator-bodyPosition.html
+//
+// Surface probes and body adjustment follow the project's OpenKCC-derived IdleFootIK.
+// https://github.com/nicholas-maltbie/OpenKCC
+// Project code: ledge grip detection, contact timing and support blending.
 
 using UnityEngine;
 
@@ -39,26 +35,26 @@ public class ClimbIK : MonoBehaviour
     [SerializeField] private bool useHandIK = true;
     [SerializeField, Range(0f, 1f)] private float handPositionWeight = 1f;
     [SerializeField, Range(0f, 1f)] private float handRotationWeight = 0f;
-    [Tooltip("Distance inward from the ledge edge. Negative values move the wrist outside the edge; the surface ray still probes the top.")]
+    [Tooltip("Wrist depth from edge. Negative is outside.")]
     [SerializeField, Range(-0.20f, 0.25f)] private float handGripInset = 0.04f;
-    [Tooltip("Wrist clearance above the detected surface.")]
+    [Tooltip("Wrist height above surface.")]
     [SerializeField, Range(0f, 0.20f)] private float handHeightOffset = 0.04f;
     [SerializeField, Min(0.10f)] private float maxHandHalfWidth = 0.50f;
 
     [Header("Foot IK")]
-    [Tooltip("Optional: place the animated feet against the vertical wall while hanging.")]
+    [Tooltip("Plant feet against the wall while hanging.")]
     [SerializeField] private bool useWallFootIK = false;
     [SerializeField] private bool usePlatformFootIK = true;
     [SerializeField, Range(0f, 1f)] private float footPositionWeight = 1f;
     [SerializeField, Range(0f, 1f)] private float footRotationWeight = 0f;
     [SerializeField, Range(0f, 0.3f)] private float wallFootOffset = 0.12f;
-    [Tooltip("Use the same ankle height as IdleFootIK when that component exists.")]
+    [Tooltip("Fallback ankle offset if IdleFootIK is absent.")]
     [SerializeField, Range(0f, 0.3f)] private float platformFootOffset = 0.12f;
 
     [Header("Body Alignment")]
-    [Tooltip("Lower the animated body when the hands or feet are floating above their real contacts, before solving the limb IK.")]
+    [Tooltip("Align body height to hand and foot contacts.")]
     [SerializeField] private bool alignBodyToContacts = true;
-    [Tooltip("Maximum downward correction in world-space metres. Zero disables body correction.")]
+    [Tooltip("Maximum downward body offset (metres).")]
     [SerializeField, Range(0f, 2f)] private float maxBodyDrop = 1.5f;
 
     [Header("Surface probing")]
@@ -74,7 +70,6 @@ public class ClimbIK : MonoBehaviour
     private LedgeClimb climb;
     private IdleFootIK locomotionIK;
 
-    // Automatically resolved from the Humanoid Avatar; no target GameObjects.
     private Transform leftHand, rightHand, leftFoot, rightFoot;
     private float leftHandWeight, rightHandWeight, leftFootWeight, rightFootWeight;
     private bool leftGripLocked, rightGripLocked, wasActive;
@@ -92,13 +87,11 @@ public class ClimbIK : MonoBehaviour
         public bool valid;
         public Vector3 position;
         public Vector3 normal;
-        public Vector3 animatedPosition;
         public float weight;
         public float supportWeight;
         public float supportError;
     }
 
-    // IdleFootIK uses this property to avoid overwriting the climbing foot goals.
     public bool OwnsFeet => isActiveAndEnabled && climb != null && climb.IsActive;
 
     private void Awake()
@@ -113,7 +106,7 @@ public class ClimbIK : MonoBehaviour
             return;
         }
 
-        // Same humanoid bone lookup method used in the existing IdleFootIK.
+        // Resolve the avatar limbs.
         leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
         rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
         leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
@@ -130,11 +123,9 @@ public class ClimbIK : MonoBehaviour
 
         if (!climb.IsActive)
         {
-            // IdleFootIK owns the foot goals after leaving the climb.
             ClearGoal(AvatarIKGoal.LeftHand);
             ClearGoal(AvatarIKGoal.RightHand);
-            // Fade the last body correction during the climb-to-idle crossfade
-            // instead of abruptly lifting the mesh at the first idle frame.
+            // Fade the body offset when leaving the climb.
             if (wasActive && animator.IsInTransition(0) &&
                 animator.GetCurrentAnimatorStateInfo(0).IsName("climb") &&
                 animator.GetNextAnimatorStateInfo(0).IsName("Locomotion"))
@@ -186,15 +177,12 @@ public class ClimbIK : MonoBehaviour
             }
         }
 
-        // During the grab, positions follow the animated wrists. Once the
-        // hang pose is reached, lock the measured lateral grip location.
-        // This keeps the wrists fixed while the root rises or moves forward.
+        // Lock wrist spacing once the grab is established.
         bool lockGrip = stableHang || climbing;
         float t = climbing ? Mathf.Clamp01(state.normalizedTime) : 0f;
         bool ikEnabled = locomotionIK == null || locomotionIK.IKEnabled;
 
-        // Fixed, smooth contact phases for the existing climb clip.
-        // No editable curve assets or manually assigned targets are required.
+        // Contact timing for the climb clip.
         float grip = 1f - FadeBetween(t, 0.65f, 0.85f);
         float handWeight = useHandIK && ikEnabled ? handPositionWeight *
             Mathf.Lerp(1f, grip, blend) : 0f;
@@ -203,8 +191,6 @@ public class ClimbIK : MonoBehaviour
         float top = usePlatformFootIK && climbing && ikEnabled ?
             FadeBetween(t, 0.65f, 0.90f) * blend : 0f;
 
-        // First detect every contact from the evaluated animation. Do not
-        // set the IK weights yet: the body may currently be out of reach.
         Contact lh = FindHand(AvatarIKGoal.LeftHand, leftHand, true, edge, outward,
             right, lockGrip, handWeight, ref leftGripLocked, ref leftGripLateral);
         Contact rh = FindHand(AvatarIKGoal.RightHand, rightHand, false, edge, outward,
@@ -212,9 +198,7 @@ public class ClimbIK : MonoBehaviour
         Contact lf = FindFoot(AvatarIKGoal.LeftFoot, leftFoot, edge, outward, wall, top);
         Contact rf = FindFoot(AvatarIKGoal.RightFoot, rightFoot, edge, outward, wall, top);
 
-        // Like the existing idle-foot IK hip adjustment, align the animated
-        // body in world space before solving the four limb endpoints.
-        // The root transform, camera and disabled walking capsule are untouched.
+        // Align the body before solving the limb goals.
         AlignBody(lh, rh, lf, rf, lockGrip, ikEnabled);
 
         ApplyContact(AvatarIKGoal.LeftHand, lh, handRotationWeight, ref leftHandWeight);
@@ -240,7 +224,6 @@ public class ClimbIK : MonoBehaviour
         if (hand == null)
             return default;
 
-        // Read the frame's humanoid IK goal before the solver is applied.
         Vector3 animated = animator.GetIKPosition(goal);
 
         if (!locked)
@@ -284,7 +267,6 @@ public class ClimbIK : MonoBehaviour
             valid = true,
             position = target,
             normal = hit.normal,
-            animatedPosition = animated,
             weight = requested,
             supportWeight = requested,
             supportError = target.y - animated.y
@@ -302,8 +284,7 @@ public class ClimbIK : MonoBehaviour
         bool wallFound = wallWeight > 0.001f &&
             TrySurface(animated, outward, out wallHit);
 
-        // Cast at the known platform HEIGHT instead of from a floating ankle.
-        // This still uses the mocap foot's own X/Z, and rejects other levels.
+        // Probe at ledge height even when the foot is above it.
         Vector3 topProbe = new Vector3(animated.x, edge.y, animated.z);
         bool topFound = topWeight > 0.001f &&
             TrySurface(topProbe, Vector3.up, out topHit) &&
@@ -331,9 +312,7 @@ public class ClimbIK : MonoBehaviour
             valid = true,
             position = target,
             normal = normal,
-            animatedPosition = animated,
             weight = Mathf.Clamp01(w + g) * footPositionWeight,
-            // Only horizontal platform contact contributes to body height.
             supportWeight = g * footPositionWeight,
             supportError = topFound ? topTarget.y - animated.y : 0f
         };
@@ -367,8 +346,7 @@ public class ClimbIK : MonoBehaviour
         if (handSum > 0f)
             handError /= handSum;
 
-        // Use the closest planted ankle, not the lifted foot in a step.
-        // This avoids lowering the character merely because one leg is lifted.
+        // Use the closest supporting foot for body height.
         float footError = 0f, footStrength = 0f;
         if (lf.valid && lf.supportWeight > 0f)
         {
@@ -391,7 +369,6 @@ public class ClimbIK : MonoBehaviour
             targetDrop = Mathf.Clamp(correction * Mathf.Clamp01(total), -maxBodyDrop, 0f);
         }
 
-        // Use the existing blend speed for smooth correction; no extra curve.
         bodyOffset = Mathf.MoveTowards(bodyOffset, targetDrop, blendSpeed * Time.deltaTime);
         animator.bodyPosition += Vector3.up * bodyOffset;
 
@@ -410,16 +387,11 @@ public class ClimbIK : MonoBehaviour
             return;
         }
 
-        // Keep valid surface contacts active. Unity's humanoid solver handles
-        // limb reach; do not fade the entire IK goal away just because the
-        // character was floating above the target before body alignment.
         weight = Mathf.MoveTowards(weight, contact.weight, blendSpeed * Time.deltaTime);
         ApplyGoal(goal, contact.position, contact.normal, weight, rotationWeight);
     }
 
-    // Adapted from the existing OpenKCC-based IdleFootIK ground raycast:
-    // query the actual surface, reject unsuitable normals, and offset the
-    // wrist/ankle from the surface by its authored clearance.
+    // Adapted from the OpenKCC-based IdleFootIK surface probe.
     private bool TrySurface(Vector3 around, Vector3 normal, out RaycastHit best)
     {
         Vector3 origin = around + normal * probeDistance;
@@ -448,8 +420,7 @@ public class ClimbIK : MonoBehaviour
         return best.collider != null;
     }
 
-    // Based on Unity's official humanoid IK example: write the world-space
-    // goal and influence in OnAnimatorIK. Preserve mocap rotation by default.
+    // Unity humanoid IK goal API.
     private void ApplyGoal(AvatarIKGoal goal, Vector3 target, Vector3 normal,
         float weight, float rotationWeight)
     {

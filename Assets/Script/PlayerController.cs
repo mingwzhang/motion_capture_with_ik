@@ -1,14 +1,12 @@
-
-using UnityEngine;
-using UnityEngine.InputSystem;
-using Unity.Cinemachine;
-
-// Handles player movement, animation and camera controls.
-
+// Project movement, animation, input and camera controller.
 // Unity API references:
 // https://docs.unity3d.com/ScriptReference/CharacterController.Move.html
 // https://docs.unity3d.com/Packages/com.unity.inputsystem@1.20/manual/index.html
 // https://docs.unity3d.com/Packages/com.unity.cinemachine@3.1/manual/index.html
+
+using UnityEngine;
+using UnityEngine.InputSystem;
+using Unity.Cinemachine;
 
 [RequireComponent(typeof(CharacterController))]
 public class CustomThirdPersonController : MonoBehaviour
@@ -71,7 +69,6 @@ public class CustomThirdPersonController : MonoBehaviour
         controller = GetComponent<CharacterController>();
         animator = GetComponent<Animator>();
 
-        // Lock and hide the mouse cursor during gameplay.
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
 
@@ -83,12 +80,11 @@ public class CustomThirdPersonController : MonoBehaviour
             cameraYaw = trackingTarget.eulerAngles.y;
             cameraPitch = trackingTarget.eulerAngles.x;
 
-            // Convert pitch to a signed angle.
             if (cameraPitch > 180f)
                 cameraPitch -= 360f;
         }
 
-        // Movement is handled by the script, not the animation.
+        // LedgeClimb enables root motion after Awake.
         if (animator != null)
             animator.applyRootMotion = false;
 
@@ -121,7 +117,7 @@ public class CustomThirdPersonController : MonoBehaviour
             return;
         }
 
-        // Ledge climbing temporarily owns movement and gravity.
+        // Climbing temporarily owns movement.
         if (ledgeClimb != null && ledgeClimb.Tick())
         {
             currentSpeed = 0f;
@@ -142,6 +138,7 @@ public class CustomThirdPersonController : MonoBehaviour
         ZoomCamera();
         RotateCamera();
     }
+
     private void TogglePause()
     {
         isPaused = !isPaused;
@@ -150,6 +147,7 @@ public class CustomThirdPersonController : MonoBehaviour
         Cursor.lockState = isPaused ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = isPaused;
     }
+
     private void ResetPosition()
     {
         if (ledgeClimb != null)
@@ -170,6 +168,7 @@ public class CustomThirdPersonController : MonoBehaviour
         animator.SetFloat(SpeedHash, 0f);
         animator.Play("Locomotion", 0, 0f);
     }
+
     private void Move()
     {
         Vector2 input = Vector2.zero;
@@ -189,7 +188,6 @@ public class CustomThirdPersonController : MonoBehaviour
 
         float targetSpeed = moving ? (running ? runSpeed : walkSpeed) : 0f;
 
-        // Gradually increase or decrease movement speed.
         float speedChange = targetSpeed > currentSpeed ? acceleration : deceleration;
         currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, speedChange * Time.deltaTime);
 
@@ -210,7 +208,6 @@ public class CustomThirdPersonController : MonoBehaviour
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, turnSpeed * Time.deltaTime);
         }
 
-        // Blend animations based on current movement speed.
         float blend = currentSpeed <= walkSpeed ? Mathf.InverseLerp(0f, walkSpeed, currentSpeed) * 0.5f : 0.5f + Mathf.InverseLerp(walkSpeed, runSpeed, currentSpeed) * 0.5f;
 
         if (animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null)
@@ -219,7 +216,6 @@ public class CustomThirdPersonController : MonoBehaviour
 
     private void JumpAndGravity()
     {
-        // Keep the controller grounded.
         if (controller.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -2f;
 
@@ -232,12 +228,10 @@ public class CustomThirdPersonController : MonoBehaviour
 
         verticalVelocity += gravity * Time.deltaTime;
 
-        // Combine movement, gravity and edge sliding.
         Vector3 velocity = moveDirection * currentSpeed
             + Vector3.up * verticalVelocity
             + GetEdgeSlide();
 
-        // Clear the previous contact before detecting new collisions.
         groundContact = null;
 
         CollisionFlags flags = controller.Move(velocity * Time.deltaTime);
@@ -257,7 +251,7 @@ public class CustomThirdPersonController : MonoBehaviour
         }
         else
         {
-            // Prevent fall animation from triggering on stairs and small drops.
+            // Avoid a fall animation on small drops.
             fallTimer += Time.deltaTime;
 
             if (fallTimer >= fallDelay)
@@ -267,11 +261,9 @@ public class CustomThirdPersonController : MonoBehaviour
 
     private void PlayAnimation(string state)
     {
-        // Avoid restarting the same animation every frame.
         if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null || currentAnimation == state)
             return;
 
-        // Allow smooth transitions even when interrupting an animation.
         animator.CrossFadeInFixedTime(state, 0.25f, 0, 0f);
         currentAnimation = state;
     }
@@ -291,7 +283,7 @@ public class CustomThirdPersonController : MonoBehaviour
             + controller.stepOffset
             + groundProbeTolerance;
 
-        // Check for ground, including the next stair step.
+        // Check for support before sliding away from an edge.
         if (Physics.Raycast(center, Vector3.down, distance,
             groundLayers, QueryTriggerInteraction.Ignore))
         {
@@ -299,7 +291,6 @@ public class CustomThirdPersonController : MonoBehaviour
             return Vector3.zero;
         }
 
-        // Determine the direction away from the supporting edge.
         if (edgeSlideDirection == Vector3.zero && groundContact != null)
         {
             Vector3 direction = center - groundContact.point;
@@ -310,6 +301,7 @@ public class CustomThirdPersonController : MonoBehaviour
 
         return edgeSlideDirection * edgeSlideSpeed;
     }
+
     private void OnControllerColliderHit(ControllerColliderHit hit)
     {
         if (hit.moveDirection.y < 0f && hit.normal.y > 0f)
@@ -317,13 +309,13 @@ public class CustomThirdPersonController : MonoBehaviour
             groundContact = hit;
         }
     }
+
     private void ConfigureCameraCollision()
     {
         if (cinemachineFollow == null)
             return;
 
-        // Preserve the existing collision mask and Player ignore tag.
-        // A smaller sphere reduces premature collision detection near ledges.
+        // Keep the configured collision mask and ignore tag.
         var obstacles = cinemachineFollow.AvoidObstacles;
         obstacles.CameraRadius = cameraCollisionRadius;
         obstacles.DampingIntoCollision = cameraDampingIntoCollision;
@@ -341,7 +333,6 @@ public class CustomThirdPersonController : MonoBehaviour
         cameraYaw += mouseDelta.x * mouseSensitivity;
         cameraPitch -= mouseDelta.y * mouseSensitivity;
 
-        // Limit how far the camera can look up and down.
         cameraPitch = Mathf.Clamp(cameraPitch, minPitch, maxPitch);
 
         trackingTarget.rotation = Quaternion.Euler(cameraPitch, cameraYaw, 0f);
@@ -352,7 +343,6 @@ public class CustomThirdPersonController : MonoBehaviour
         if (cinemachineFollow == null || Mouse.current == null)
             return;
 
-        // Change camera distance using the scroll wheel.
         float scroll = Mouse.current.scroll.ReadValue().y;
 
         if (Mathf.Abs(scroll) > 0.01f)
@@ -364,7 +354,7 @@ public class CustomThirdPersonController : MonoBehaviour
         GUI.Box(new Rect(10, 10, 260, 150), "");
 
         GUI.contentColor = footIK != null && footIK.IKEnabled ? Color.green : Color.red;
-        GUI.Label(new Rect(20, 15, 200, 25), "Foot IK: " + (footIK == null ? "Unavailable" : footIK.IKEnabled ? "ON" : "OFF"));
+        GUI.Label(new Rect(20, 15, 200, 25), "IK: " + (footIK == null ? "Unavailable" : footIK.IKEnabled ? "ON" : "OFF"));
 
         GUI.contentColor = Color.white;
         GUI.Label(new Rect(20, 40, 240, 25), "Space - Jump / Climb Up");

@@ -12,6 +12,7 @@ public class LocomotionFootIK : MonoBehaviour
         controller = GetComponentInParent<CharacterController>();
     }
 
+    // Project-specific contact weights from the locomotion animation.
     public bool TryGetWeights(float idleThreshold, out float leftWeight, out float rightWeight)
     {
         leftWeight = 0f;
