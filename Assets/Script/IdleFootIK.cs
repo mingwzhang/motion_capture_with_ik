@@ -51,6 +51,7 @@ public class IdleFootIK : MonoBehaviour
     public bool IKEnabled { get; set; } = true;
 
     private LocomotionFootIK locomotionFootIK;
+    private ClimbIK climbIK;
 
     [Header("Raycast Visualization")]
     [SerializeField] private bool showRaycasts = true;
@@ -101,6 +102,7 @@ public class IdleFootIK : MonoBehaviour
         controller = GetComponentInParent<CharacterController>();
 
         locomotionFootIK = GetComponent<LocomotionFootIK>();
+        climbIK = GetComponent<ClimbIK>();
         leftRay = CreateRayLine("Left Foot Ray");
         rightRay = CreateRayLine("Right Foot Ray");
     }
@@ -112,6 +114,18 @@ public class IdleFootIK : MonoBehaviour
 
         leftRay.enabled = false;
         rightRay.enabled = false;
+
+        // Custom addition: ClimbIK owns both foot goals while ledge climbing.
+        // Do not overwrite them or offset the pelvis in this callback.
+        if (climbIK != null && climbIK.OwnsFeet)
+        {
+            ikWeight = 0f;
+            hipOffset = 0f;
+            hipOffsetSpeed = 0f;
+            leftOffset = 0f;
+            rightOffset = 0f;
+            return;
+        }
 
         // Toggle all foot IK and hip adjustment.
         if (!IKEnabled)

@@ -5,7 +5,12 @@
 // https://unity.com/legal/licenses/unity-companion-license
 // Source: https://github.com/Unity-Technologies/CharacterControllerSamples/blob/08b0dc9289faf7456c042b39efbf2a9087295411/Platformer/Assets/Scripts/Character/States/LedgeGrabState.cs
 // Adapted for UnityEngine.CharacterController, Animator, and Input System.
-// The animation timing, Rigidbody handling, and return to locomotion are custom project code.
+// The Rigidbody handling and return to locomotion are custom project code.
+// Climb root motion follows the official Unity Scripting API examples:
+// https://docs.unity3d.com/6000.0/Documentation/ScriptReference/MonoBehaviour.OnAnimatorMove.html
+// https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Animator-deltaPosition.html
+// Optional landing alignment uses Unity's built-in target matching:
+// https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Animator.MatchTarget.html
 
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -32,26 +37,55 @@ public class LedgeClimb : MonoBehaviour
     [SerializeField] private float hangWallGap = 0.12f;
     [SerializeField] private float landingInset = 0.45f;
     [SerializeField] private float landingHeightOffset = 0.03f;
-    [SerializeField, Range(0f, 0.9f)] private float climbMoveStart = 0.35f;
-    [SerializeField, Range(0.1f, 1f)] private float climbMoveEnd = 0.85f;
     [SerializeField, Min(0.01f)] private float grabTransitionDuration = 0.3f;
     [SerializeField, Min(0f)] private float climbAnimationFade = 0.28f;
     [SerializeField, Min(0f)] private float exitAnimationFade = 0.25f;
     [SerializeField, Min(0f)] private float dropRegrabCooldown = 0.5f;
 
+    [Header("Climb Root Motion")]
+    [Tooltip("Use Unity Animator.MatchTarget to align the root with the visually authored standing target. Disable to test the unmodified root-motion trajectory.")]
+    [SerializeField] private bool matchLandingTarget = true;
+    [Tooltip("When landing alignment can begin, as a fraction of the climb animation. Before this the clip moves the character naturally.")]
+    [SerializeField, Range(0f, 0.95f)] private float landingMatchStart = 0.45f;
+    [Tooltip("When the root should reach the standing target, as a fraction of the climb animation.")]
+    [SerializeField, Range(0.05f, 1f)] private float landingMatchEnd = 0.98f;
+    [Tooltip("Print measured climb displacement and the remaining distance to the landing target when the climb finishes.")]
+    [SerializeField] private bool logClimbRootMotion = true;
+
+    [Header("Visual References")]
+    [Tooltip("A child of the player root. Place between the palms in the hanging pose. Local Y and Z determine the hanging alignment; keep X centered.")]
+    [SerializeField] private Transform hangReference;
+    [Tooltip("A child of HangReference. Move it forward from HangReference to determine the landing depth.")]
+    [SerializeField] private Transform standReference;
+
     [Header("Debug")]
     [SerializeField] private bool showDebugRays = true;
+    [SerializeField] private bool showReferenceGizmos = true;
+    [SerializeField] private bool showTargetCapsules = true;
 
     private CharacterController controller;
     private Animator animator;
     private Rigidbody body;
     private bool bodyWasKinematic;
     private bool bodyLocked;
+    private bool controllerWasEnabled;
+    private bool controllerLocked;
+    private Collider grabbedWall;
+    private Collider grabbedSurface;
+    private bool hasValidStandingPosition;
     private ClimbState state;
     private Vector3 hangPosition;
     private Vector3 standPosition;
     private Quaternion ledgeRotation;
     private float climbTimer;
+    private bool originalApplyRootMotion;
+    private bool rootMotionInitialized;
+    private bool climbMotionSeen;
+    private bool climbMotionFinished;
+    private bool landingMatchRequested;
+    private Vector3 climbRootDisplacement;
+    private float climbRootTravel;
+    private float lastClimbNormalizedTime;
     private float grabTimer;
     private Vector3 grabStartPosition;
     private Quaternion grabStartRotation;
@@ -68,6 +102,39 @@ public class LedgeClimb : MonoBehaviour
         controller = GetComponent<CharacterController>();
         animator = GetComponent<Animator>();
         body = GetComponent<Rigidbody>();
+    }
+
+    private void Start()
+    {
+        // PlayerController.Awake disables root motion for ordinary movement.
+        // Start runs after the scene's Awake calls, so it cannot overwrite
+        // the initialization here. OnAnimatorMove filters out non-climb motion.
+        InitializeRootMotion();
+    }
+
+    private void OnEnable()
+    {
+        // OnEnable runs before Start on the first activation. On subsequent
+        // activations, restore script-handled root motion immediately.
+        if (rootMotionInitialized)
+            InitializeRootMotion();
+    }
+
+    private void InitializeRootMotion()
+    {
+        if (animator == null)
+            return;
+
+        originalApplyRootMotion = animator.applyRootMotion;
+        rootMotionInitialized = true;
+        EnsureRootMotionEnabled();
+    }
+
+    private void EnsureRootMotionEnabled()
+    {
+        // Only set the property if necessary: changing it reinitializes Mecanim.
+        if (animator != null && !animator.applyRootMotion)
+            animator.applyRootMotion = true;
     }
 
     // Called by the player controller before movement and gravity each frame.
@@ -89,6 +156,15 @@ public class LedgeClimb : MonoBehaviour
                 return true;
             }
 
+            // Once a grab succeeds, lock the detected ledge. Do not run the initial
+            // airborne height / capsule-overlap checks again from the hanging pose.
+            // The visual references can now be edited without invalidating the grab.
+            if (!RefreshGrabbedLedge())
+            {
+                DropFromLedge();
+                return true;
+            }
+
             if (state == ClimbState.Grabbing)
             {
                 // Remember an early climb input, but finish reaching the ledge first.
@@ -96,13 +172,6 @@ public class LedgeClimb : MonoBehaviour
                     climbRequested = true;
 
                 UpdateGrab();
-                return true;
-            }
-
-            // Adapted from OnStatePhysicsUpdate: re-evaluate the ledge and stick to it.
-            if (!CanGrabLedge())
-            {
-                DropFromLedge();
                 return true;
             }
 
@@ -226,8 +295,31 @@ public class LedgeClimb : MonoBehaviour
             outward * Vector3.Dot(surfaceRaycastHit.point - forwardHit.point, outward);
         Quaternion facing = Quaternion.LookRotation(-outward, Vector3.up);
 
-        // Custom addition: verify the platform extends far enough behind the edge.
-        float inset = Mathf.Max(landingInset, controller.radius + 0.1f);
+        // Cache the ledge once, before suspending normal CharacterController movement.
+        // Hanging alignment is deliberately independent of the standing capsule radius.
+        LedgePoint = edge;
+        LedgeNormal = outward;
+        ledgeRotation = facing;
+        grabbedWall = forwardHit.collider;
+        grabbedSurface = surfaceRaycastHit.collider;
+        hangPosition = edge - facing * GetHangLocalOffset();
+
+        // A ledge may be held even if there is no room to stand on it.
+        // Climb-up is only permitted when the separate standing check succeeds.
+        hasValidStandingPosition = TryFindStandingPosition(edge, outward, facing, out standPosition);
+        return true;
+    }
+
+    // Port of the sample's standing-surface obstruction checks. Kept separate
+    // from acquisition so a blocked landing cannot cancel a valid hang.
+    private bool TryFindStandingPosition(Vector3 edge, Vector3 outward,
+        Quaternion facing, out Vector3 standingPosition)
+    {
+        const float ledgeProbingToleranceOffset = 0.04f;
+        float inset = Mathf.Max(GetLandingInset(), controller.radius + 0.1f);
+        standingPosition = edge - outward * inset + Vector3.up * landingHeightOffset;
+
+        // Custom addition: verify that the platform extends behind the edge.
         Vector3 landingOrigin = edge - outward * inset + Vector3.up * 0.3f;
         DrawRay(landingOrigin, Vector3.down * 0.6f, Color.magenta);
         if (!Physics.Raycast(landingOrigin, Vector3.down, out RaycastHit landing,
@@ -237,14 +329,15 @@ public class LedgeClimb : MonoBehaviour
             (landing.rigidbody != null && !landing.rigidbody.isKinematic))
             return false;
 
+        standingPosition = landing.point + Vector3.up * landingHeightOffset;
+
         // Original step: cast the standing capsule down from above the ledge to
         // find the standing translation, checking for obstructions and support.
         float obstructionHeight = Mathf.Max(0.05f, ledgeSurfaceObstructionProbingHeight);
         Vector3 startPointOfSurfaceObstructionDetectionCast = landing.point +
             Vector3.up * obstructionHeight;
 
-        bool isObstructedAtSurface = !HasRoomAt(startPointOfSurfaceObstructionDetectionCast, facing);
-        if (isObstructedAtSurface)
+        if (!HasRoomAt(startPointOfSurfaceObstructionDetectionCast, facing))
             return false;
 
         DrawRay(startPointOfSurfaceObstructionDetectionCast,
@@ -269,20 +362,8 @@ public class LedgeClimb : MonoBehaviour
         Vector3 characterTranslationAtLedgeSurface =
             startPointOfSurfaceObstructionDetectionCast - Vector3.up * surfaceHit.distance;
 
-        // Custom offsets for the project's Mixamo hanging and climbing animations.
-        Vector3 hang = edge + outward * (controller.radius + hangWallGap)
-            - Vector3.up * hangHeightOffset;
-        Vector3 stand = characterTranslationAtLedgeSurface + Vector3.up * landingHeightOffset;
-
-        if (!HasRoomAt(hang, facing) || !HasRoomAt(stand, facing))
-            return false;
-
-        LedgePoint = edge;
-        LedgeNormal = outward;
-        hangPosition = hang;
-        standPosition = stand;
-        ledgeRotation = facing;
-        return true;
+        standingPosition = characterTranslationAtLedgeSurface + Vector3.up * landingHeightOffset;
+        return HasRoomAt(standingPosition, facing);
     }
 
     // Replaces the sample's RaycastClosestCollisions for GameObject physics.
@@ -354,8 +435,35 @@ public class LedgeClimb : MonoBehaviour
 
     #region Custom project animation and movement integration
 
+    private bool RefreshGrabbedLedge()
+    {
+        // Static ledge geometry is locked when acquired. A destroyed or disabled
+        // platform still releases the player, but editing offsets never does.
+        if (grabbedWall == null || grabbedSurface == null ||
+            !grabbedWall.enabled || !grabbedSurface.enabled ||
+            !grabbedWall.gameObject.activeInHierarchy || !grabbedSurface.gameObject.activeInHierarchy)
+            return false;
+
+        hangPosition = LedgePoint - ledgeRotation * GetHangLocalOffset();
+        hasValidStandingPosition = TryFindStandingPosition(
+            LedgePoint, LedgeNormal, ledgeRotation, out standPosition);
+
+        return true;
+    }
+
     private void BeginHang()
     {
+        // Recover before starting the hang animation if a different component
+        // has disabled the flag since initialization.
+        EnsureRootMotionEnabled();
+
+        // Like the original sample's hang state, suspend ordinary movement
+        // collision detection. The walking capsule is wider than the visual
+        // hanging pose, so it may intentionally overlap the ledge during a hang.
+        controllerWasEnabled = controller.enabled;
+        controller.enabled = false;
+        controllerLocked = true;
+
         // The prefab has a Rigidbody as well as the CharacterController.
         // Temporarily prevent Rigidbody gravity/physics from moving the player.
         if (body != null)
@@ -400,47 +508,146 @@ public class LedgeClimb : MonoBehaviour
 
     private void BeginClimb()
     {
+        climbRequested = false;
+
+        if (!hasValidStandingPosition)
+        {
+            Debug.LogWarning("Cannot climb: the standing target is blocked. Adjust StandReference or clear the landing.");
+            return;
+        }
+
         state = ClimbState.Climbing;
         climbTimer = 0f;
-        climbRequested = false;
+        climbMotionSeen = false;
+        climbMotionFinished = false;
+        landingMatchRequested = false;
+        climbRootDisplacement = Vector3.zero;
+        climbRootTravel = 0f;
+        lastClimbNormalizedTime = 0f;
+
+        // Last safeguard. If a script reset the flag, enable it before starting
+        // the climb rather than playing the clip without displacement.
+        EnsureRootMotionEnabled();
+
         animator.CrossFadeInFixedTime("climb", climbAnimationFade, 0, 0f);
     }
 
     private void UpdateClimb()
     {
-        climbTimer += Time.deltaTime;
-        AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
-
-        // Wait until the hang-to-climb transition has entered the climb state.
-        if (!info.IsName("climb"))
+        // Final movement is applied by OnAnimatorMove first. Finish here, in
+        // the existing movement controller's Tick, to preserve event ordering.
+        if (climbMotionFinished)
         {
-            if (climbTimer > 3f)
-            {
-                Cancel();
-                animator.CrossFadeInFixedTime("Locomotion", exitAnimationFade, 0, 0f);
-            }
+            FinishClimb();
             return;
         }
 
-        float normalized = Mathf.Clamp01(info.normalizedTime);
-        float moveEnd = Mathf.Max(climbMoveStart + 0.01f, climbMoveEnd);
-        float t = Mathf.InverseLerp(climbMoveStart, moveEnd, normalized);
+        climbTimer += Time.deltaTime;
+        AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
 
-        // Lift the capsule first, then move it forward over the ledge.
-        // Root motion remains disabled, just as in normal locomotion.
-        Vector3 raised = new Vector3(hangPosition.x, standPosition.y, hangPosition.z);
-        Vector3 position = t < 0.5f
-            ? Vector3.Lerp(hangPosition, raised, Mathf.SmoothStep(0f, 1f, t * 2f))
-            : Vector3.Lerp(raised, standPosition, Mathf.SmoothStep(0f, 1f, (t - 0.5f) * 2f));
-
-        SetPose(position, ledgeRotation);
-
-        if (normalized >= 0.98f)
+        if (!info.IsName("climb"))
         {
-            SetPose(standPosition, ledgeRotation);
-            Cancel();
-            animator.CrossFadeInFixedTime("Locomotion", exitAnimationFade, 0, 0f);
+            // An incoming climb crossfade is valid and its root delta is
+            // already handled by OnAnimatorMove. Do not target-match it yet.
+            if (animator.IsInTransition(0) &&
+                animator.GetNextAnimatorStateInfo(0).IsName("climb"))
+                return;
+
+            // Handle an Animator Controller with an automatic exit near the
+            // end of the clip as well as the original manually exited state.
+            if (climbMotionSeen && lastClimbNormalizedTime >= 0.95f)
+            {
+                FinishClimb();
+                return;
+            }
+
+            if (climbMotionSeen || climbTimer > 3f)
+                DropFromLedge();
+            return;
         }
+
+        // Optional built-in motion warping. Based on the Unity MatchTarget
+        // example: one queued match, base layer only, not during transitions.
+        if (matchLandingTarget && !landingMatchRequested &&
+            !animator.IsInTransition(0) && !animator.isMatchingTarget)
+        {
+            float end = Mathf.Clamp(landingMatchEnd, 0.05f, 1f);
+            float start = Mathf.Max(Mathf.Min(landingMatchStart, end - 0.01f),
+                info.normalizedTime + 0.01f);
+
+            if (start < end)
+            {
+                animator.MatchTarget(standPosition, ledgeRotation, AvatarTarget.Root,
+                    new MatchTargetWeightMask(Vector3.one, 0f), start, end, false);
+                landingMatchRequested = true;
+            }
+        }
+    }
+
+    // Adapted from Unity's official MonoBehaviour.OnAnimatorMove example.
+    // This callback runs after the Animator has evaluated the current frame,
+    // before Animator IK. deltaPosition is the animation's actual root motion.
+    private void OnAnimatorMove()
+    {
+        // Intentionally discard automatic root motion during locomotion,
+        // grabbing, and hanging: their existing movement scripts own movement.
+        if (!isActiveAndEnabled || state != ClimbState.Climbing ||
+            animator == null || controller == null || climbMotionFinished)
+            return;
+
+        AnimatorStateInfo info = animator.GetCurrentAnimatorStateInfo(0);
+        bool currentClimb = info.IsName("climb");
+        if (!currentClimb)
+        {
+            if (!animator.IsInTransition(0))
+                return;
+
+            info = animator.GetNextAnimatorStateInfo(0);
+            if (!info.IsName("climb"))
+                return;
+        }
+
+        // Apply the evaluated animation displacement exactly once. Do not
+        // clamp negative movement, multiply by deltaTime, or interpolate
+        // independently of the clip. The root remains facing the ledge;
+        // animation-driven root rotation is deliberately not applied.
+        Vector3 delta = animator.deltaPosition;
+        climbRootDisplacement += delta;
+        climbRootTravel += delta.magnitude;
+        SetPose(transform.position + delta, ledgeRotation);
+
+        climbMotionSeen = true;
+        lastClimbNormalizedTime = info.normalizedTime;
+
+        if (currentClimb && info.normalizedTime >= 1f)
+            climbMotionFinished = true;
+    }
+
+    private void FinishClimb()
+    {
+        if (!HasRoomAt(standPosition, ledgeRotation))
+        {
+            DropFromLedge();
+            return;
+        }
+
+        float landingError = Vector3.Distance(transform.position, standPosition);
+        if (logClimbRootMotion)
+        {
+            Debug.Log($"Climb root motion: displacement {climbRootDisplacement:F3}; " +
+                $"distance traveled {climbRootTravel:F3} m; landing correction {landingError:F3} m.", this);
+        }
+
+        if (climbRootTravel < 0.02f)
+            Debug.LogWarning("The climb supplied almost no root motion. Check Root Transform Position (Y) and (XZ) Bake Into Pose settings on the source clip.", this);
+        else if (landingError > 0.15f)
+            Debug.LogWarning("Climb root motion finished away from the standing target. The final safety alignment may be visible. Check the clip's root motion and Match Landing Target.", this);
+
+        // Final safety alignment ensures the original walking capsule is
+        // re-enabled only at the validated standing position.
+        SetPose(standPosition, ledgeRotation);
+        Cancel();
+        animator.CrossFadeInFixedTime("Locomotion", exitAnimationFade, 0, 0f);
     }
 
     private void SetPose(Vector3 position, Quaternion rotation)
@@ -456,15 +663,63 @@ public class LedgeClimb : MonoBehaviour
     // ledge grabbing after releasing, so the airborne character can fall clear.
     private void DropFromLedge()
     {
+        // Move the walking capsule outside the wall before restoring collisions.
+        // This keeps the drop safe even when the hanging model hugs the ledge.
+        if (controllerLocked && controller != null)
+            MoveOutsideWallForRelease();
+
         Cancel();
         ledgeGrabBlockTimer = dropRegrabCooldown;
         DroppedThisFrame = true;
         animator.CrossFadeInFixedTime("fall", exitAnimationFade, 0, 0f);
     }
 
+    private void MoveOutsideWallForRelease()
+    {
+        Vector3 root = transform.position;
+        Quaternion rotation = transform.rotation;
+        Vector3 outward = LedgeNormal;
+        float minimumDistance = controller.radius + Mathf.Max(controller.skinWidth, 0.03f);
+        Vector3 center = root + rotation * controller.center;
+        float currentDistance = Vector3.Dot(center - LedgePoint, outward);
+
+        if (currentDistance < minimumDistance)
+            root += outward * (minimumDistance - currentDistance);
+
+        // If another nearby surface blocks the capsule, try farther from the wall.
+        for (int i = 0; i < 6; i++)
+        {
+            if (HasRoomAt(root, rotation))
+            {
+                SetPose(root, rotation);
+                return;
+            }
+            root += outward * 0.15f;
+        }
+
+        // The original pre-grab pose passed the initial collision checks.
+        SetPose(grabStartPosition, grabStartRotation);
+    }
+
     public void Cancel()
     {
+        if (landingMatchRequested && animator != null && animator.isMatchingTarget)
+            animator.InterruptMatchTarget(false);
+
+        landingMatchRequested = false;
+        climbMotionSeen = false;
+        climbMotionFinished = false;
         state = ClimbState.None;
+        grabbedWall = null;
+        grabbedSurface = null;
+        hasValidStandingPosition = false;
+
+        if (controller != null && controllerLocked)
+        {
+            controller.enabled = controllerWasEnabled;
+            controllerLocked = false;
+        }
+
         climbRequested = false;
         grabTimer = 0f;
         ledgeGrabBlockTimer = 0f;
@@ -479,6 +734,131 @@ public class LedgeClimb : MonoBehaviour
     private void OnDisable()
     {
         Cancel();
+        // If this component is disabled, restore the original Animator setting
+        // so it cannot unexpectedly take over default locomotion movement.
+        if (rootMotionInitialized && animator != null &&
+            animator.applyRootMotion != originalApplyRootMotion)
+            animator.applyRootMotion = originalApplyRootMotion;
+    }
+
+    #endregion
+
+    #region Custom visual authoring and gizmos
+
+    private bool IsValidReference(Transform reference)
+    {
+        return reference != null && reference != transform && reference.IsChildOf(transform);
+    }
+
+    private Vector3 GetHangLocalOffset()
+    {
+        if (IsValidReference(hangReference))
+        {
+            Vector3 offset = transform.InverseTransformPoint(hangReference.position);
+            // Use centered alignment. A lateral offset would otherwise accumulate
+            // when the hanging position is re-evaluated every frame.
+            return new Vector3(0f, offset.y, offset.z);
+        }
+
+        return new Vector3(0f, hangHeightOffset, controller.radius + hangWallGap);
+    }
+
+    private float GetLandingInset()
+    {
+        if (IsValidReference(hangReference) && IsValidReference(standReference))
+        {
+            Vector3 hangLocal = transform.InverseTransformPoint(hangReference.position);
+            Vector3 standLocal = transform.InverseTransformPoint(standReference.position);
+            // Only forward depth is authored here; the actual height still comes
+            // from the detected platform surface and standing capsule cast.
+            return standLocal.z - hangLocal.z;
+        }
+
+        return landingInset;
+    }
+
+    private void OnDrawGizmos()
+    {
+        if (!showReferenceGizmos)
+            return;
+
+        // These markers are visible in edit mode, even without entering Play Mode.
+        if (IsValidReference(hangReference))
+        {
+            Gizmos.color = Color.green;
+            Gizmos.DrawSphere(hangReference.position, 0.05f);
+            Gizmos.DrawLine(transform.position, hangReference.position);
+        }
+
+        if (IsValidReference(standReference))
+        {
+            Gizmos.color = Color.cyan;
+            Gizmos.DrawSphere(standReference.position, 0.05f);
+
+            if (IsValidReference(hangReference))
+                Gizmos.DrawLine(hangReference.position, standReference.position);
+        }
+
+        // Show the horizontal detection reach and allowed ledge height range.
+        CharacterController character = controller != null
+            ? controller : GetComponent<CharacterController>();
+        if (character != null)
+        {
+            Vector3 detectionOrigin = transform.TransformPoint(character.center);
+            Vector3 wallProbeEnd = detectionOrigin + transform.forward * wallCheckDistance;
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawLine(detectionOrigin, wallProbeEnd);
+
+            Vector3 rangeBase = transform.position + transform.forward * wallCheckDistance;
+            Vector3 rangeMin = rangeBase + Vector3.up * minLedgeHeight;
+            Vector3 rangeMax = rangeBase + Vector3.up * maxLedgeHeight;
+            Gizmos.DrawLine(rangeMin, rangeMax);
+            Gizmos.DrawWireSphere(rangeMin, 0.035f);
+            Gizmos.DrawWireSphere(rangeMax, 0.035f);
+        }
+
+        if (!Application.isPlaying || !IsActive)
+            return;
+
+        // Display the actual runtime positions found by the detection algorithm.
+        Gizmos.color = Color.yellow;
+        Gizmos.DrawWireSphere(LedgePoint, 0.08f);
+        if (IsValidReference(hangReference))
+            Gizmos.DrawLine(hangReference.position, LedgePoint);
+
+        Color landingColor = hasValidStandingPosition ? Color.cyan : Color.red;
+        Gizmos.color = landingColor;
+        Gizmos.DrawWireSphere(standPosition, 0.08f);
+        Gizmos.DrawLine(LedgePoint, standPosition);
+
+        if (state == ClimbState.Climbing)
+        {
+            // White line to the cyan landing marker: remaining root motion
+            // distance. Visible while scrubbing Play Mode.
+            Gizmos.color = Color.white;
+            Gizmos.DrawLine(transform.position, standPosition);
+        }
+
+        if (showTargetCapsules && controller != null)
+        {
+            DrawCapsulePreview(hangPosition, ledgeRotation, Color.green);
+            DrawCapsulePreview(standPosition, ledgeRotation, landingColor);
+        }
+    }
+
+    private void DrawCapsulePreview(Vector3 root, Quaternion rotation, Color color)
+    {
+        GetCapsule(root, rotation, out Vector3 top, out Vector3 bottom, out float radius);
+        Gizmos.color = color;
+        Gizmos.DrawWireSphere(top, radius);
+        Gizmos.DrawWireSphere(bottom, radius);
+
+        Vector3 right = rotation * Vector3.right * radius;
+        Vector3 forward = rotation * Vector3.forward * radius;
+        Gizmos.DrawLine(top + right, bottom + right);
+        Gizmos.DrawLine(top - right, bottom - right);
+        Gizmos.DrawLine(top + forward, bottom + forward);
+        Gizmos.DrawLine(top - forward, bottom - forward);
     }
 
     #endregion
